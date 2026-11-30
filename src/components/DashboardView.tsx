@@ -67,15 +67,10 @@ export function DashboardView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-[#111827]">
-            Resumen de Ventas y Ganancias
-          </h1>
-          <p className="text-sm text-[#6B7280]">
-            Sincronizado en tiempo real con la base PostgreSQL de IRONCELL
-          </p>
-        </div>
+      <div>
+        <h1 className="text-xl sm:text-2xl font-bold text-[#111827]">
+          Resumen de Ventas y Ganancias
+        </h1>
       </div>
 
       {/* Tarjetas KPI */}

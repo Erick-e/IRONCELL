@@ -1,0 +1,210 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { Session } from '@supabase/supabase-js';
+import { isSupabaseConfigured, supabase } from './lib/supabase';
+import {
+  adjustProductStock,
+  createProduct,
+  fetchProducts,
+  generateNextCode,
+  softDeleteProduct,
+  updateProduct,
+} from './services/inventoryService';
+import { computeDashboardSummary, fetchSalesWithDetails } from './services/salesService';
+import type { Product, ProductInput, SaleWithDetails } from './types/database';
+import { DashboardView } from './components/DashboardView';
+import { InventoryView } from './components/InventoryView';
+import { Layout, type WebTab } from './components/Layout';
+import { LoginScreen } from './components/LoginScreen';
+import { ProductModal } from './components/ProductModal';
+import { SalesHistoryView } from './components/SalesHistoryView';
+
+export function App() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [authChecking, setAuthChecking] = useState(true);
+
+  const [activeTab, setActiveTab] = useState<WebTab>('dashboard');
+  const [products, setProducts] = useState<Product[]>([]);
+  const [sales, setSales] = useState<SaleWithDetails[]>([]);
+  const [loadingData, setLoadingData] = useState(false);
+  const [dataError, setDataError] = useState<string | null>(null);
+  const [busyProductId, setBusyProductId] = useState<string | null>(null);
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+
+  // Gate obligatorio de sesión Supabase
+  useEffect(() => {
+    if (!supabase || !isSupabaseConfigured) {
+      setAuthChecking(false);
+      return;
+    }
+
+    let mounted = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (mounted) {
+        setSession(data.session ?? null);
+        setAuthChecking(false);
+      }
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      if (!nextSession) {
+        setProducts([]);
+        setSales([]);
+      }
+    });
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  const loadAllData = useCallback(async () => {
+    if (!session) return;
+    setLoadingData(true);
+    setDataError(null);
+    try {
+      const [prods, salesList] = await Promise.all([fetchProducts(), fetchSalesWithDetails()]);
+      setProducts(prods);
+      setSales(salesList);
+    } catch (err) {
+      setDataError(err instanceof Error ? err.message : 'Error al sincronizar con Supabase.');
+    } finally {
+      setLoadingData(false);
+    }
+  }, [session]);
+
+  useEffect(() => {
+    if (session) {
+      void loadAllData();
+    }
+  }, [session, loadAllData]);
+
+  const dashboardSummary = useMemo(
+    () => computeDashboardSummary(sales, products),
+    [sales, products],
+  );
+
+  const suggestedCode = useMemo(() => generateNextCode(products), [products]);
+  const userEmail = session?.user?.email ?? '';
+
+  async function handleLogout() {
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
+    setSession(null);
+  }
+
+  async function handleSaveProduct(input: ProductInput, existing: Product | null) {
+    if (existing) {
+      await updateProduct(existing.uuid, existing, input, userEmail);
+    } else {
+      await createProduct(input, userEmail);
+    }
+    await loadAllData();
+  }
+
+  async function handleAdjustStock(product: Product, delta: number) {
+    setBusyProductId(product.uuid);
+    setDataError(null);
+    try {
+      const updated = await adjustProductStock(product, delta, userEmail);
+      setProducts((prev) => prev.map((item) => (item.uuid === updated.uuid ? updated : item)));
+    } catch (err) {
+      setDataError(err instanceof Error ? err.message : 'No se pudo ajustar el stock.');
+    } finally {
+      setBusyProductId(null);
+    }
+  }
+
+  async function handleDeleteProduct(product: Product) {
+    const confirmed = window.confirm(
+      `¿Eliminar "${product.nombre}" (${product.codigo}) del inventario?`,
+    );
+    if (!confirmed) return;
+
+    setBusyProductId(product.uuid);
+    setDataError(null);
+    try {
+      await softDeleteProduct(product.uuid);
+      setProducts((prev) => prev.filter((item) => item.uuid !== product.uuid));
+    } catch (err) {
+      setDataError(err instanceof Error ? err.message : 'No se pudo eliminar el producto.');
+    } finally {
+      setBusyProductId(null);
+    }
+  }
+
+  if (authChecking) {
+    return (
+      <div className="min-h-dvh bg-white flex flex-col items-center justify-center gap-3 text-sm text-[#6B7280]">
+        <div className="w-8 h-8 rounded-full border-2 border-[#E5E7EB] border-t-[#2563EB] animate-spin" />
+        <span>Verificando sesión...</span>
+      </div>
+    );
+  }
+
+  if (!session) {
+    return <LoginScreen />;
+  }
+
+  return (
+    <Layout
+      activeTab={activeTab}
+      onChangeTab={setActiveTab}
+      userEmail={userEmail}
+      refreshing={loadingData}
+      onRefresh={() => void loadAllData()}
+      onLogout={() => void handleLogout()}
+    >
+      {dataError && (
+        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {dataError}
+        </div>
+      )}
+
+      {activeTab === 'dashboard' && (
+        <DashboardView
+          summary={dashboardSummary}
+          busyProductId={busyProductId}
+          onQuickRestock={(prod, delta) => void handleAdjustStock(prod, delta)}
+          onGoInventory={() => setActiveTab('inventory')}
+          onGoSales={() => setActiveTab('sales')}
+        />
+      )}
+
+      {activeTab === 'inventory' && (
+        <InventoryView
+          products={products}
+          busyProductId={busyProductId}
+          onAddProduct={() => {
+            setEditingProduct(null);
+            setModalOpen(true);
+          }}
+          onEditProduct={(prod) => {
+            setEditingProduct(prod);
+            setModalOpen(true);
+          }}
+          onDeleteProduct={(prod) => void handleDeleteProduct(prod)}
+          onAdjustStock={(prod, delta) => void handleAdjustStock(prod, delta)}
+        />
+      )}
+
+      {activeTab === 'sales' && <SalesHistoryView sales={sales} />}
+
+      <ProductModal
+        open={modalOpen}
+        product={editingProduct}
+        suggestedCode={suggestedCode}
+        onClose={() => setModalOpen(false)}
+        onSave={handleSaveProduct}
+      />
+    </Layout>
+  );
+}
+
+export default App;

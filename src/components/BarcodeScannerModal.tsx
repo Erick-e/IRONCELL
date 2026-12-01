@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
 import { Camera, X } from 'lucide-react';
 
@@ -15,44 +15,97 @@ export function BarcodeScannerModal({
   onDetected,
   onClose,
 }: BarcodeScannerModalProps) {
-  const rawId = useId().replace(/:/g, '');
-  const readerId = `ironcell-scanner-${rawId}`;
+  const hostRef = useRef<HTMLDivElement>(null);
+  const onDetectedRef = useRef(onDetected);
+  const onCloseRef = useRef(onClose);
   const [error, setError] = useState<string | null>(null);
+
+  onDetectedRef.current = onDetected;
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
+    const host = hostRef.current;
+    if (!host) return;
+
     setError(null);
-    let stopped = false;
+    let cancelled = false;
+    let detected = false;
+    let isRunning = false;
     let scanner: Html5Qrcode | null = null;
+
+    // Contenedor imperativo aislado para evitar conflictos de DOM con React al desmontar
+    host.innerHTML = '';
+    const mountId = `ironcell-qr-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+    const mountEl = document.createElement('div');
+    mountEl.id = mountId;
+    host.appendChild(mountEl);
+
+    const stopSafely = async () => {
+      if (scanner && isRunning) {
+        isRunning = false;
+        try {
+          await scanner.stop();
+        } catch {
+          // Ya estaba detenido
+        }
+      }
+      // Garantizar liberación de cámara física
+      const videos = host.querySelectorAll('video');
+      videos.forEach((v) => {
+        const stream = v.srcObject as MediaStream | null;
+        if (stream) {
+          stream.getTracks().forEach((t) => {
+            try {
+              t.stop();
+            } catch {
+              // ignore
+            }
+          });
+          v.srcObject = null;
+        }
+      });
+    };
 
     const startScanner = async () => {
       try {
-        scanner = new Html5Qrcode(readerId);
+        scanner = new Html5Qrcode(mountId, { verbose: false });
         await scanner.start(
           { facingMode: 'environment' },
           {
-            fps: 12,
-            qrbox: { width: 250, height: 150 },
-            aspectRatio: 1.333,
+            fps: 10,
+            qrbox: { width: 240, height: 140 },
           },
           (decodedText) => {
-            if (stopped) return;
-            stopped = true;
+            if (cancelled || detected) return;
+            detected = true;
             const clean = decodedText.trim();
-            scanner?.stop().catch(() => undefined).finally(() => {
-              onDetected(clean);
-              onClose();
+            void stopSafely().finally(() => {
+              if (cancelled) return;
+              window.setTimeout(() => {
+                try {
+                  onDetectedRef.current(clean);
+                } finally {
+                  onCloseRef.current();
+                }
+              }, 30);
             });
           },
           () => {
-            // Frame sin código detectado (normal)
+            // Frame sin código detectado
           },
         );
+        if (cancelled) {
+          isRunning = true;
+          void stopSafely();
+        } else {
+          isRunning = true;
+        }
       } catch (err) {
-        if (!stopped) {
+        if (!cancelled) {
           setError(
             err instanceof Error
-              ? `No se pudo abrir la cámara (${err.message}). Verifica permisos de cámara en el navegador.`
+              ? `No se pudo abrir la cámara (${err.message}). Verifica los permisos de cámara.`
               : 'No se pudo acceder a la cámara.',
           );
         }
@@ -62,15 +115,14 @@ export function BarcodeScannerModal({
     void startScanner();
 
     return () => {
-      stopped = true;
-      if (scanner) {
-        scanner
-          .stop()
-          .then(() => scanner?.clear())
-          .catch(() => undefined);
-      }
+      cancelled = true;
+      void stopSafely().finally(() => {
+        if (hostRef.current) {
+          hostRef.current.innerHTML = '';
+        }
+      });
     };
-  }, [open, readerId, onDetected, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -98,7 +150,7 @@ export function BarcodeScannerModal({
 
         <div className="p-4 space-y-3">
           <div
-            id={readerId}
+            ref={hostRef}
             className="w-full min-h-64 rounded-xl overflow-hidden bg-black/90"
           />
 

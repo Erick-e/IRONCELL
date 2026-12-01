@@ -1,5 +1,12 @@
-import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, ReceiptText } from 'lucide-react';
+import { useMemo, useRef, useState, type ChangeEvent } from 'react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Download,
+  FileSpreadsheet,
+  ReceiptText,
+  Upload,
+} from 'lucide-react';
 import {
   daysAgoLocalKey,
   formatCurrency,
@@ -9,16 +16,31 @@ import {
   todayLocalKey,
   toLocalDateKey,
 } from '../lib/format';
-import type { SaleWithDetails } from '../types/database';
+import {
+  downloadLocalBackupJson,
+  exportInventoryXlsx,
+  exportSalesXlsx,
+  restoreInventoryBackupJson,
+} from '../services/exportBackupService';
+import type { Product, SaleWithDetails } from '../types/database';
 
 interface SalesHistoryViewProps {
   sales: SaleWithDetails[];
+  products: Product[];
+  onDataRestored: () => Promise<void>;
 }
 
-export function SalesHistoryView({ sales }: SalesHistoryViewProps) {
+export function SalesHistoryView({
+  sales,
+  products,
+  onDataRestored,
+}: SalesHistoryViewProps) {
   const [dateFrom, setDateFrom] = useState(monthStartLocalKey());
   const [dateTo, setDateTo] = useState(todayLocalKey());
   const [expandedSaleId, setExpandedSaleId] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const filteredSales = useMemo(() => {
     return sales.filter((s) => {
@@ -60,14 +82,110 @@ export function SalesHistoryView({ sales }: SalesHistoryViewProps) {
     }
   }
 
+  async function handleRestoreFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const confirmed = window.confirm(
+      `¿Restaurar los productos del respaldo "${file.name}" en tu catálogo en la nube?`,
+    );
+    if (!confirmed) return;
+
+    setRestoring(true);
+    setStatusMsg(null);
+    try {
+      const text = await file.text();
+      const count = await restoreInventoryBackupJson(text);
+      await onDataRestored();
+      setStatusMsg({
+        type: 'ok',
+        text: `Respaldo restaurado correctamente (${count} producto(s) sincronizados).`,
+      });
+    } catch (err) {
+      setStatusMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'No se pudo restaurar el respaldo.',
+      });
+    } finally {
+      setRestoring(false);
+    }
+  }
+
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-xl sm:text-2xl font-bold text-[#111827]">Historial de Ventas</h1>
-        <p className="text-sm text-[#6B7280]">
-          Consulta tickets cobrados, productos vendidos y ganancia neta por periodo
-        </p>
+      {/* Cabecera + Herramientas de exportación y respaldos */}
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold text-[#111827]">
+            Historial y Respaldos
+          </h1>
+          <p className="text-sm text-[#6B7280]">
+            Consulta ventas, exporta reportes a Excel (.xlsx) y gestiona respaldos locales
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => exportInventoryXlsx(products)}
+            className="h-10 px-3 rounded-xl border border-[#2563EB] bg-white hover:bg-[#EFF6FF] text-[#2563EB] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            <span>Exportar Inventario (.xlsx)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => exportSalesXlsx(filteredSales)}
+            className="h-10 px-3 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            <span>Exportar Ventas (.xlsx)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              downloadLocalBackupJson(products, sales);
+              setStatusMsg({ type: 'ok', text: 'Respaldo local (.json) descargado.' });
+            }}
+            className="h-10 px-3 rounded-xl border border-[#E5E7EB] bg-white hover:bg-[#F3F4F6] text-[#111827] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Download className="w-4 h-4" />
+            <span>Crear respaldo</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={restoring}
+            onClick={() => fileInputRef.current?.click()}
+            className="h-10 px-3 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-[#D97706] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+          >
+            <Upload className="w-4 h-4" />
+            <span>{restoring ? 'Restaurando...' : 'Restaurar respaldo'}</span>
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={(e) => void handleRestoreFile(e)}
+            className="hidden"
+          />
+        </div>
       </div>
+
+      {statusMsg && (
+        <div
+          className={`rounded-xl border px-4 py-3 text-sm font-medium ${
+            statusMsg.type === 'ok'
+              ? 'border-emerald-200 bg-[#ECFDF5] text-[#059669]'
+              : 'border-red-200 bg-red-50 text-[#DC2626]'
+          }`}
+        >
+          {statusMsg.text}
+        </div>
+      )}
 
       {/* Filtros por fecha */}
       <div className="bg-white border border-[#E5E7EB] rounded-xl p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">

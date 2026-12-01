@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
-import { BarChart3, LogOut, Package, ReceiptText, RefreshCw } from 'lucide-react';
+import { BarChart3, History, LogOut, Package, RefreshCw, ShoppingBag } from 'lucide-react';
 
-export type WebTab = 'dashboard' | 'inventory' | 'sales';
+export type WebTab = 'dashboard' | 'pos' | 'inventory' | 'sales';
 
 interface LayoutProps {
   activeTab: WebTab;
@@ -15,8 +15,9 @@ interface LayoutProps {
 
 const NAV_ITEMS: { key: WebTab; label: string; shortLabel: string; icon: typeof BarChart3 }[] = [
   { key: 'dashboard', label: 'Resumen', shortLabel: 'Resumen', icon: BarChart3 },
+  { key: 'pos', label: 'Registrar Venta', shortLabel: 'Vender', icon: ShoppingBag },
   { key: 'inventory', label: 'Inventario', shortLabel: 'Inventario', icon: Package },
-  { key: 'sales', label: 'Historial de Ventas', shortLabel: 'Ventas', icon: ReceiptText },
+  { key: 'sales', label: 'Historial y Respaldos', shortLabel: 'Historial', icon: History },
 ];
 
 export function Layout({
@@ -105,7 +106,7 @@ export function Layout({
         className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#E5E7EB] pb-safe"
         aria-label="Navegación móvil"
       >
-        <div className="grid grid-cols-3 h-16">
+        <div className="grid grid-cols-4 h-16">
           {NAV_ITEMS.map(({ key, shortLabel, icon: Icon }) => {
             const active = activeTab === key;
             return (
@@ -113,7 +114,7 @@ export function Layout({
                 key={key}
                 type="button"
                 onClick={() => onChangeTab(key)}
-                className={`flex flex-col items-center justify-center gap-1 text-xs font-semibold transition-colors ${
+                className={`flex flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors ${
                   active ? 'text-[#2563EB]' : 'text-[#6B7280]'
                 }`}
               >

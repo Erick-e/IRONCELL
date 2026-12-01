@@ -11,6 +11,7 @@ export default defineConfig({
         manualChunks: {
           vendor: ['react', 'react-dom', 'lucide-react'],
           supabase: ['@supabase/supabase-js'],
+          xlsx: ['xlsx'],
         },
       },
     },

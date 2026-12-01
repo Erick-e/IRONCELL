@@ -15,6 +15,7 @@ import { DashboardView } from './components/DashboardView';
 import { InventoryView } from './components/InventoryView';
 import { Layout, type WebTab } from './components/Layout';
 import { LoginScreen } from './components/LoginScreen';
+import { PosView } from './components/PosView';
 import { ProductModal } from './components/ProductModal';
 import { SalesHistoryView } from './components/SalesHistoryView';
 
@@ -32,7 +33,6 @@ export function App() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
-  // Gate obligatorio de sesión Supabase
   useEffect(() => {
     if (!supabase || !isSupabaseConfigured) {
       setAuthChecking(false);
@@ -177,6 +177,10 @@ export function App() {
         />
       )}
 
+      {activeTab === 'pos' && (
+        <PosView products={products} userEmail={userEmail} onSaleCompleted={loadAllData} />
+      )}
+
       {activeTab === 'inventory' && (
         <InventoryView
           products={products}
@@ -194,7 +198,13 @@ export function App() {
         />
       )}
 
-      {activeTab === 'sales' && <SalesHistoryView sales={sales} />}
+      {activeTab === 'sales' && (
+        <SalesHistoryView
+          sales={sales}
+          products={products}
+          onDataRestored={loadAllData}
+        />
+      )}
 
       <ProductModal
         open={modalOpen}

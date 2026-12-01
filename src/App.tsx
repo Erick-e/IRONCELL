@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
+import { fetchCashShifts } from './services/cashRegisterService';
 import {
   adjustProductStock,
   createProduct,
@@ -10,9 +11,11 @@ import {
   updateProduct,
 } from './services/inventoryService';
 import { computeDashboardSummary, fetchSalesWithDetails } from './services/salesService';
-import type { Product, ProductInput, SaleWithDetails } from './types/database';
+import type { CashShift, Product, ProductInput, SaleWithDetails } from './types/database';
+import { CashRegisterView } from './components/CashRegisterView';
 import { DashboardView } from './components/DashboardView';
 import { InventoryView } from './components/InventoryView';
+import { KardexModal } from './components/KardexModal';
 import { Layout, type WebTab } from './components/Layout';
 import { LoginScreen } from './components/LoginScreen';
 import { PosView } from './components/PosView';
@@ -26,12 +29,18 @@ export function App() {
   const [activeTab, setActiveTab] = useState<WebTab>('dashboard');
   const [products, setProducts] = useState<Product[]>([]);
   const [sales, setSales] = useState<SaleWithDetails[]>([]);
+  const [shifts, setShifts] = useState<CashShift[]>([]);
   const [loadingData, setLoadingData] = useState(false);
+  const [realtimeConnected, setRealtimeConnected] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
   const [busyProductId, setBusyProductId] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [kardexOpen, setKardexOpen] = useState(false);
+  const [kardexProduct, setKardexProduct] = useState<Product | null>(null);
+
+  const refreshTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!supabase || !isSupabaseConfigured) {
@@ -54,6 +63,8 @@ export function App() {
       if (!nextSession) {
         setProducts([]);
         setSales([]);
+        setShifts([]);
+        setRealtimeConnected(false);
       }
     });
 
@@ -68,9 +79,14 @@ export function App() {
     setLoadingData(true);
     setDataError(null);
     try {
-      const [prods, salesList] = await Promise.all([fetchProducts(), fetchSalesWithDetails()]);
+      const [prods, salesList, shiftsList] = await Promise.all([
+        fetchProducts(),
+        fetchSalesWithDetails(),
+        fetchCashShifts(),
+      ]);
       setProducts(prods);
       setSales(salesList);
+      setShifts(shiftsList);
     } catch (err) {
       setDataError(err instanceof Error ? err.message : 'Error al sincronizar con Supabase.');
     } finally {
@@ -82,6 +98,55 @@ export function App() {
     if (session) {
       void loadAllData();
     }
+  }, [session, loadAllData]);
+
+  // Suscripción Supabase Realtime (actualización automática en vivo sin botón manual)
+  useEffect(() => {
+    if (!session || !supabase) return;
+
+    const scheduleRefresh = () => {
+      if (refreshTimerRef.current !== null) {
+        window.clearTimeout(refreshTimerRef.current);
+      }
+      refreshTimerRef.current = window.setTimeout(() => {
+        void loadAllData();
+      }, 350);
+    };
+
+    const channel = supabase
+      .channel('ironcell-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'productos' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'ventas' }, scheduleRefresh)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'detalle_ventas' },
+        scheduleRefresh,
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'movimientos' },
+        scheduleRefresh,
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'cortes_caja' },
+        scheduleRefresh,
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'movimientos_caja' },
+        scheduleRefresh,
+      )
+      .subscribe((status) => {
+        setRealtimeConnected(status === 'SUBSCRIBED');
+      });
+
+    return () => {
+      if (refreshTimerRef.current !== null) {
+        window.clearTimeout(refreshTimerRef.current);
+      }
+      void supabase?.removeChannel(channel);
+    };
   }, [session, loadAllData]);
 
   const dashboardSummary = useMemo(
@@ -157,8 +222,8 @@ export function App() {
       activeTab={activeTab}
       onChangeTab={setActiveTab}
       userEmail={userEmail}
-      refreshing={loadingData}
-      onRefresh={() => void loadAllData()}
+      realtimeConnected={realtimeConnected}
+      syncing={loadingData}
       onLogout={() => void handleLogout()}
     >
       {dataError && (
@@ -178,7 +243,12 @@ export function App() {
       )}
 
       {activeTab === 'pos' && (
-        <PosView products={products} userEmail={userEmail} onSaleCompleted={loadAllData} />
+        <PosView
+          products={products}
+          sales={sales}
+          userEmail={userEmail}
+          onSaleCompleted={loadAllData}
+        />
       )}
 
       {activeTab === 'inventory' && (
@@ -195,6 +265,19 @@ export function App() {
           }}
           onDeleteProduct={(prod) => void handleDeleteProduct(prod)}
           onAdjustStock={(prod, delta) => void handleAdjustStock(prod, delta)}
+          onOpenKardex={(prod) => {
+            setKardexProduct(prod);
+            setKardexOpen(true);
+          }}
+        />
+      )}
+
+      {activeTab === 'cash' && (
+        <CashRegisterView
+          shifts={shifts}
+          sales={sales}
+          userEmail={userEmail}
+          onChanged={loadAllData}
         />
       )}
 
@@ -202,7 +285,12 @@ export function App() {
         <SalesHistoryView
           sales={sales}
           products={products}
+          userEmail={userEmail}
           onDataRestored={loadAllData}
+          onOpenKardex={() => {
+            setKardexProduct(null);
+            setKardexOpen(true);
+          }}
         />
       )}
 
@@ -212,6 +300,12 @@ export function App() {
         suggestedCode={suggestedCode}
         onClose={() => setModalOpen(false)}
         onSave={handleSaveProduct}
+      />
+
+      <KardexModal
+        open={kardexOpen}
+        product={kardexProduct}
+        onClose={() => setKardexOpen(false)}
       />
     </Layout>
   );

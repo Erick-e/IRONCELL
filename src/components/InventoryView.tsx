@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Minus, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Camera, History, Minus, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { formatCurrency, formatPercent } from '../lib/format';
 import { CATEGORIES, type Product } from '../types/database';
+import { BarcodeScannerModal } from './BarcodeScannerModal';
 
 interface InventoryViewProps {
   products: Product[];
@@ -10,6 +11,7 @@ interface InventoryViewProps {
   onEditProduct: (product: Product) => void;
   onDeleteProduct: (product: Product) => void;
   onAdjustStock: (product: Product, delta: number) => void;
+  onOpenKardex: (product: Product | null) => void;
 }
 
 export function InventoryView({
@@ -19,10 +21,12 @@ export function InventoryView({
   onEditProduct,
   onDeleteProduct,
   onAdjustStock,
+  onOpenKardex,
 }: InventoryViewProps) {
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('Todas');
   const [onlyLowStock, setOnlyLowStock] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -50,28 +54,48 @@ export function InventoryView({
             {filtered.length} producto(s) mostrado(s) · Ajuste rápido + / − sincronizado
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onAddProduct}
-          className="h-11 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Nuevo producto</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onOpenKardex(null)}
+            className="h-11 px-3.5 rounded-xl border border-[#E5E7EB] bg-white hover:bg-[#EFF6FF] text-[#2563EB] text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <History className="w-4 h-4" />
+            <span>Kardex</span>
+          </button>
+          <button
+            type="button"
+            onClick={onAddProduct}
+            className="h-11 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Nuevo producto</span>
+          </button>
+        </div>
       </div>
 
       {/* Buscador y Filtros */}
       <div className="bg-white border border-[#E5E7EB] rounded-xl p-3.5 space-y-3">
         <div className="flex flex-col sm:flex-row gap-3">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-[#6B7280] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar por nombre, código o código de barras..."
-              className="w-full h-11 pl-10 pr-4 rounded-xl border border-[#D1D5DB] bg-white text-sm text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-            />
+          <div className="flex gap-2 flex-1">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-[#6B7280] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar por nombre, código o código de barras..."
+                className="w-full h-11 pl-10 pr-4 rounded-xl border border-[#D1D5DB] bg-white text-sm text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setScannerOpen(true)}
+              className="h-11 w-11 rounded-xl border border-[#2563EB] bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#2563EB] flex items-center justify-center shrink-0 cursor-pointer"
+              title="Buscar con cámara"
+            >
+              <Camera className="w-5 h-5" />
+            </button>
           </div>
 
           <label className="inline-flex items-center gap-2.5 px-3.5 h-11 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] text-sm font-medium text-[#111827] cursor-pointer shrink-0 select-none">
@@ -198,6 +222,14 @@ export function InventoryView({
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
+                        onClick={() => onOpenKardex(p)}
+                        className="h-11 w-11 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] text-[#2563EB] inline-flex items-center justify-center"
+                        aria-label={`Kardex de ${p.nombre}`}
+                      >
+                        <History className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => onEditProduct(p)}
                         className="h-11 px-3 rounded-xl border border-[#E5E7EB] bg-white text-xs font-semibold text-[#111827] inline-flex items-center gap-1.5"
                       >
@@ -302,6 +334,14 @@ export function InventoryView({
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
+                              onClick={() => onOpenKardex(p)}
+                              className="p-2 rounded-lg border border-[#E5E7EB] hover:bg-[#EFF6FF] text-[#2563EB] cursor-pointer"
+                              title="Ver Kardex"
+                            >
+                              <History className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => onEditProduct(p)}
                               className="p-2 rounded-lg border border-[#E5E7EB] hover:bg-[#F3F4F6] text-[#111827] cursor-pointer"
                               title="Editar producto"
@@ -327,6 +367,12 @@ export function InventoryView({
           </div>
         </>
       )}
+      <BarcodeScannerModal
+        open={scannerOpen}
+        title="Buscar producto con cámara"
+        onDetected={(code) => setSearch(code)}
+        onClose={() => setScannerOpen(false)}
+      />
     </div>
   );
 }

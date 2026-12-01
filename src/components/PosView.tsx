@@ -1,19 +1,50 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react';
-import { CheckCircle2, Minus, Plus, Search, ShoppingCart, Trash2 } from 'lucide-react';
+import {
+  Camera,
+  CheckCircle2,
+  MessageCircle,
+  Minus,
+  Plus,
+  Printer,
+  Search,
+  ShoppingCart,
+  Trash2,
+  Zap,
+} from 'lucide-react';
 import { formatCurrency, round2 } from '../lib/format';
-import { registerSale, type SaleReceipt, type WebCartItem } from '../services/salesService';
-import type { Product } from '../types/database';
+import {
+  buildWhatsAppTicketUrl,
+  computeTopProducts,
+  printWebTicket,
+  registerSale,
+  type SaleReceipt,
+  type WebCartItem,
+} from '../services/salesService';
+import type { PaymentMethod, Product, SaleWithDetails } from '../types/database';
+import { BarcodeScannerModal } from './BarcodeScannerModal';
 
 interface PosViewProps {
   products: Product[];
+  sales: SaleWithDetails[];
   userEmail: string;
   onSaleCompleted: () => Promise<void>;
 }
 
-export function PosView({ products, userEmail, onSaleCompleted }: PosViewProps) {
+const PAYMENT_OPTIONS: { key: PaymentMethod; label: string }[] = [
+  { key: 'efectivo', label: 'Efectivo' },
+  { key: 'tarjeta', label: 'Tarjeta' },
+  { key: 'transferencia', label: 'Transf.' },
+  { key: 'mixto', label: 'Mixto' },
+];
+
+export function PosView({ products, sales, userEmail, onSaleCompleted }: PosViewProps) {
   const [query, setQuery] = useState('');
   const [cart, setCart] = useState<WebCartItem[]>([]);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('efectivo');
   const [cashText, setCashText] = useState('');
+  const [cardText, setCardText] = useState('0');
+  const [transferText, setTransferText] = useState('0');
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err' | 'info'; text: string } | null>(
     null,
@@ -21,6 +52,8 @@ export function PosView({ products, userEmail, onSaleCompleted }: PosViewProps) 
   const [lastReceipt, setLastReceipt] = useState<SaleReceipt | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const topProducts = useMemo(() => computeTopProducts(products, sales, 8), [products, sales]);
 
   const suggestions = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -48,7 +81,17 @@ export function PosView({ products, userEmail, onSaleCompleted }: PosViewProps) 
     return Number.isFinite(val) && val >= 0 ? val : null;
   }, [cashText]);
 
-  const changeAmount = parsedCash !== null ? round2(parsedCash - total) : null;
+  const parsedCard = Math.max(0, Number.parseFloat(cardText || '0') || 0);
+  const parsedTransfer = Math.max(0, Number.parseFloat(transferText || '0') || 0);
+
+  const changeAmount = useMemo(() => {
+    if (paymentMethod === 'tarjeta' || paymentMethod === 'transferencia') return 0;
+    if (paymentMethod === 'mixto') {
+      return round2((parsedCash ?? 0) + parsedCard + parsedTransfer - total);
+    }
+    if (parsedCash === null) return null;
+    return round2(parsedCash - total);
+  }, [paymentMethod, parsedCash, parsedCard, parsedTransfer, total]);
 
   function addToCart(product: Product) {
     setLastReceipt(null);
@@ -97,9 +140,8 @@ export function PosView({ products, userEmail, onSaleCompleted }: PosViewProps) 
     });
   }
 
-  function handleSearchSubmit(e: FormEvent) {
-    e.preventDefault();
-    const q = query.trim().toLowerCase();
+  function handleCodeOrQuery(raw: string) {
+    const q = raw.trim().toLowerCase();
     if (!q) return;
 
     const exact = products.find(
@@ -112,13 +154,24 @@ export function PosView({ products, userEmail, onSaleCompleted }: PosViewProps) 
       return;
     }
 
-    if (suggestions.length === 1) {
-      addToCart(suggestions[0]);
+    const found = products.filter(
+      (p) =>
+        p.nombre.toLowerCase().includes(q) ||
+        p.codigo.toLowerCase().includes(q) ||
+        (p.codigo_barras ?? '').toLowerCase().includes(q),
+    );
+    if (found.length === 1) {
+      addToCart(found[0]);
       setQuery('');
       searchInputRef.current?.focus();
-    } else if (suggestions.length === 0) {
-      setFeedback({ type: 'err', text: `No se encontró ningún producto para "${query.trim()}".` });
+    } else if (found.length === 0) {
+      setFeedback({ type: 'err', text: `No se encontró ningún producto para "${raw.trim()}".` });
     }
+  }
+
+  function handleSearchSubmit(e: FormEvent) {
+    e.preventDefault();
+    handleCodeOrQuery(query);
   }
 
   function changeQty(prodUuid: string, delta: number) {
@@ -163,10 +216,17 @@ export function PosView({ products, userEmail, onSaleCompleted }: PosViewProps) 
       setFeedback({ type: 'err', text: 'Agrega al menos un producto al carrito.' });
       return;
     }
-    if (parsedCash === null || parsedCash < total) {
+    if (paymentMethod === 'efectivo' && (parsedCash === null || parsedCash < total)) {
       setFeedback({
         type: 'err',
         text: 'Ingresa un monto en "Efectivo recibido" igual o mayor al total.',
+      });
+      return;
+    }
+    if (paymentMethod === 'mixto' && round2((parsedCash ?? 0) + parsedCard + parsedTransfer) < total) {
+      setFeedback({
+        type: 'err',
+        text: 'La suma de Efectivo + Tarjeta + Transferencia no cubre el total.',
       });
       return;
     }
@@ -174,14 +234,25 @@ export function PosView({ products, userEmail, onSaleCompleted }: PosViewProps) 
     setSubmitting(true);
     setFeedback(null);
     try {
-      const receipt = await registerSale(cart, parsedCash, userEmail);
+      const receipt = await registerSale(
+        cart,
+        {
+          metodo_pago: paymentMethod,
+          efectivo_recibido: parsedCash ?? 0,
+          pago_tarjeta: paymentMethod === 'mixto' ? parsedCard : 0,
+          pago_transferencia: paymentMethod === 'mixto' ? parsedTransfer : 0,
+        },
+        userEmail,
+      );
       setCart([]);
       setCashText('');
+      setCardText('0');
+      setTransferText('0');
       setQuery('');
       setLastReceipt(receipt);
       setFeedback({
         type: 'ok',
-        text: `Venta ${receipt.folio} registrada · Cambio: ${formatCurrency(receipt.cambio)}`,
+        text: `Venta ${receipt.folio} registrada (${receipt.metodo_pago}) · Cambio: ${formatCurrency(receipt.cambio)}`,
       });
       await onSaleCompleted();
       searchInputRef.current?.focus();
@@ -200,17 +271,17 @@ export function PosView({ products, userEmail, onSaleCompleted }: PosViewProps) 
       <div>
         <h1 className="text-xl sm:text-2xl font-bold text-[#111827]">Registrar Venta</h1>
         <p className="text-sm text-[#6B7280]">
-          Agrega productos, ajusta el precio final si aplicas rebaja y cobra al instante
+          Escanea con cámara, usa productos rápidos o ajusta el precio final por artículo
         </p>
       </div>
 
       {lastReceipt && (
-        <div className="rounded-xl border border-emerald-200 bg-[#ECFDF5] p-4 flex items-center justify-between gap-3">
+        <div className="rounded-xl border border-emerald-200 bg-[#ECFDF5] p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex items-center gap-3">
             <CheckCircle2 className="w-5 h-5 text-[#059669] shrink-0" />
             <div className="text-sm">
               <p className="font-bold text-[#111827]">
-                Venta {lastReceipt.folio} registrada con éxito
+                Venta {lastReceipt.folio} registrada ({lastReceipt.metodo_pago})
               </p>
               <p className="text-[#059669] font-semibold">
                 Total: {formatCurrency(lastReceipt.total)} · Cambio:{' '}
@@ -218,18 +289,57 @@ export function PosView({ products, userEmail, onSaleCompleted }: PosViewProps) 
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setLastReceipt(null)}
-            className="text-xs font-semibold text-[#6B7280] hover:text-[#111827] cursor-pointer"
-          >
-            Ocultar
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={buildWhatsAppTicketUrl(
+                lastReceipt.folio,
+                lastReceipt.fecha,
+                lastReceipt.metodo_pago,
+                lastReceipt.total,
+                lastReceipt.cambio,
+                lastReceipt.items.map((i) => ({
+                  nombre: i.nombre,
+                  cantidad: i.cantidad,
+                  precio_unitario: i.precio_venta,
+                  subtotal: round2(i.precio_venta * i.cantidad),
+                })),
+              )}
+              target="_blank"
+              rel="noreferrer"
+              className="h-9 px-3 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs font-bold inline-flex items-center gap-1.5"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>WhatsApp</span>
+            </a>
+            <button
+              type="button"
+              onClick={() =>
+                printWebTicket(
+                  lastReceipt.folio,
+                  lastReceipt.fecha,
+                  lastReceipt.metodo_pago,
+                  lastReceipt.total,
+                  lastReceipt.efectivo_recibido,
+                  lastReceipt.cambio,
+                  lastReceipt.items.map((i) => ({
+                    nombre: i.nombre,
+                    cantidad: i.cantidad,
+                    precio_unitario: i.precio_venta,
+                    subtotal: round2(i.precio_venta * i.cantidad),
+                  })),
+                )
+              }
+              className="h-9 px-3 rounded-lg border border-[#E5E7EB] bg-white hover:bg-[#F3F4F6] text-[#111827] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Imprimir</span>
+            </button>
+          </div>
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Columna izquierda: Escáner/Búsqueda + Carrito */}
+        {/* Columna izquierda: Escáner/Búsqueda + Productos rápidos + Carrito */}
         <div className="lg:col-span-7 bg-white border border-[#E5E7EB] rounded-xl p-4 sm:p-5 space-y-4">
           <form onSubmit={handleSearchSubmit} className="flex gap-2">
             <div className="relative flex-1">
@@ -239,10 +349,19 @@ export function PosView({ products, userEmail, onSaleCompleted }: PosViewProps) 
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Buscar por nombre, código o código de barras..."
+                placeholder="Buscar por nombre, código o barras..."
                 className="w-full h-12 pl-10 pr-4 rounded-xl border-2 border-[#2563EB] bg-white text-sm sm:text-base text-[#111827] focus:outline-none"
               />
             </div>
+            <button
+              type="button"
+              onClick={() => setScannerOpen(true)}
+              className="h-12 w-12 rounded-xl border border-[#2563EB] bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#2563EB] flex items-center justify-center shrink-0 cursor-pointer"
+              title="Escanear código de barras con cámara"
+              aria-label="Abrir cámara escáner"
+            >
+              <Camera className="w-5 h-5" />
+            </button>
             <button
               type="submit"
               className="h-12 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold cursor-pointer shrink-0"
@@ -293,12 +412,37 @@ export function PosView({ products, userEmail, onSaleCompleted }: PosViewProps) 
             </div>
           )}
 
+          {/* Productos rápidos (Top 8 más vendidos) */}
+          {topProducts.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold uppercase text-[#6B7280]">
+                <Zap className="w-3.5 h-3.5 text-[#2563EB]" />
+                <span>Productos rápidos</span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {topProducts.map((p) => (
+                  <button
+                    key={p.uuid}
+                    type="button"
+                    onClick={() => addToCart(p)}
+                    className="p-2.5 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] hover:bg-[#EFF6FF] hover:border-[#2563EB]/40 text-left transition-colors cursor-pointer"
+                  >
+                    <p className="text-xs font-bold text-[#111827] line-clamp-1">{p.nombre}</p>
+                    <p className="text-xs font-bold text-[#2563EB] mt-0.5">
+                      {formatCurrency(p.precio_venta)}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Carrito */}
           <div className="space-y-2.5">
             {cart.length === 0 ? (
               <div className="border border-dashed border-[#E5E7EB] rounded-xl p-10 text-center text-sm text-[#6B7280] flex flex-col items-center gap-2">
                 <ShoppingCart className="w-7 h-7 text-[#9CA3AF]" />
-                <span>El carrito está vacío. Busca o escanea un accesorio arriba.</span>
+                <span>El carrito está vacío. Toca un producto rápido o escanea arriba.</span>
               </div>
             ) : (
               cart.map((item) => {
@@ -326,7 +470,6 @@ export function PosView({ products, userEmail, onSaleCompleted }: PosViewProps) 
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#E5E7EB]">
-                      {/* Precio final editable individualmente */}
                       <label className="flex items-center gap-2 text-xs font-semibold text-[#6B7280]">
                         <span>Precio final ($):</span>
                         <input
@@ -344,7 +487,6 @@ export function PosView({ products, userEmail, onSaleCompleted }: PosViewProps) 
                         />
                       </label>
 
-                      {/* Cantidad */}
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
@@ -381,7 +523,7 @@ export function PosView({ products, userEmail, onSaleCompleted }: PosViewProps) 
           </div>
         </div>
 
-        {/* Columna derecha: Panel de cobro y cambio */}
+        {/* Columna derecha: Método de pago, cobro y cambio */}
         <div className="lg:col-span-5 bg-white border border-[#E5E7EB] rounded-xl p-5 space-y-4">
           <div className="rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] p-4">
             <p className="text-xs font-bold uppercase tracking-wide text-[#6B7280]">
@@ -393,80 +535,146 @@ export function PosView({ products, userEmail, onSaleCompleted }: PosViewProps) 
             </p>
           </div>
 
-          <div className="space-y-2">
-            <label className="block text-sm font-semibold text-[#111827]">
-              Efectivo recibido ($)
+          {/* Selector de método de pago */}
+          <div className="space-y-1.5">
+            <label className="block text-xs font-bold uppercase text-[#6B7280]">
+              Método de pago
             </label>
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              inputMode="decimal"
-              value={cashText}
-              onChange={(e) => setCashText(e.target.value)}
-              placeholder="0.00"
-              className="w-full h-12 px-4 rounded-xl border border-[#D1D5DB] bg-white text-right text-xl font-bold text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-            />
-            <div className="grid grid-cols-5 gap-1.5">
-              <button
-                type="button"
-                onClick={() => total > 0 && setCashText(total.toFixed(2))}
-                className="h-9 rounded-lg bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#2563EB] text-xs font-bold cursor-pointer"
-              >
-                Exacto
-              </button>
-              {[50, 100, 200, 500].map((amt) => (
+            <div className="grid grid-cols-4 gap-1.5">
+              {PAYMENT_OPTIONS.map((opt) => (
                 <button
-                  key={amt}
+                  key={opt.key}
                   type="button"
-                  onClick={() => setCashText(amt.toFixed(2))}
-                  className="h-9 rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] hover:bg-[#F3F4F6] text-xs font-bold text-[#111827] cursor-pointer"
+                  onClick={() => setPaymentMethod(opt.key)}
+                  className={`h-10 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    paymentMethod === opt.key
+                      ? 'bg-[#2563EB] text-white'
+                      : 'bg-[#F9FAFB] text-[#111827] border border-[#E5E7EB] hover:bg-[#F3F4F6]'
+                  }`}
                 >
-                  ${amt}
+                  {opt.label}
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Cambio en tiempo real */}
+          {paymentMethod === 'mixto' && (
+            <div className="grid grid-cols-2 gap-2.5 p-3 rounded-xl bg-[#F9FAFB] border border-[#E5E7EB]">
+              <label className="block text-xs font-semibold text-[#6B7280]">
+                <span>Tarjeta ($)</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  inputMode="decimal"
+                  value={cardText}
+                  onChange={(e) => setCardText(e.target.value)}
+                  className="mt-1 w-full h-10 px-3 rounded-lg border border-[#D1D5DB] bg-white text-right text-sm font-bold text-[#111827]"
+                />
+              </label>
+              <label className="block text-xs font-semibold text-[#6B7280]">
+                <span>Transferencia ($)</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  inputMode="decimal"
+                  value={transferText}
+                  onChange={(e) => setTransferText(e.target.value)}
+                  className="mt-1 w-full h-10 px-3 rounded-lg border border-[#D1D5DB] bg-white text-right text-sm font-bold text-[#111827]"
+                />
+              </label>
+            </div>
+          )}
+
+          {(paymentMethod === 'efectivo' || paymentMethod === 'mixto') && (
+            <div className="space-y-2">
+              <label className="block text-sm font-semibold text-[#111827]">
+                Efectivo recibido ($)
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                inputMode="decimal"
+                value={cashText}
+                onChange={(e) => setCashText(e.target.value)}
+                placeholder="0.00"
+                className="w-full h-12 px-4 rounded-xl border border-[#D1D5DB] bg-white text-right text-xl font-bold text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+              />
+              <div className="grid grid-cols-5 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => total > 0 && setCashText(total.toFixed(2))}
+                  className="h-9 rounded-lg bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#2563EB] text-xs font-bold cursor-pointer"
+                >
+                  Exacto
+                </button>
+                {[50, 100, 200, 500].map((amt) => (
+                  <button
+                    key={amt}
+                    type="button"
+                    onClick={() => setCashText(amt.toFixed(2))}
+                    className="h-9 rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] hover:bg-[#F3F4F6] text-xs font-bold text-[#111827] cursor-pointer"
+                  >
+                    ${amt}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Cambio / Estado del pago */}
           <div
             className={`rounded-xl border p-4 ${
               total <= 0 || changeAmount === null
                 ? 'border-[#E5E7EB] bg-[#F9FAFB]'
-                : changeAmount >= 0
-                  ? 'border-[#059669] bg-[#ECFDF5]'
-                  : 'border-[#DC2626] bg-[#FEF2F2]'
+                : paymentMethod === 'tarjeta' || paymentMethod === 'transferencia'
+                  ? 'border-[#2563EB] bg-[#EFF6FF]'
+                  : changeAmount >= 0
+                    ? 'border-[#059669] bg-[#ECFDF5]'
+                    : 'border-[#DC2626] bg-[#FEF2F2]'
             }`}
           >
             <p
               className={`text-xs font-bold uppercase ${
                 total <= 0 || changeAmount === null
                   ? 'text-[#6B7280]'
-                  : changeAmount >= 0
-                    ? 'text-[#059669]'
-                    : 'text-[#DC2626]'
+                  : paymentMethod === 'tarjeta' || paymentMethod === 'transferencia'
+                    ? 'text-[#2563EB]'
+                    : changeAmount >= 0
+                      ? 'text-[#059669]'
+                      : 'text-[#DC2626]'
               }`}
             >
               {total <= 0 || changeAmount === null
                 ? 'Cambio'
-                : changeAmount >= 0
-                  ? 'Cambio a entregar'
-                  : 'Falta efectivo'}
+                : paymentMethod === 'tarjeta'
+                  ? 'Cobro con Tarjeta'
+                  : paymentMethod === 'transferencia'
+                    ? 'Cobro por Transferencia'
+                    : changeAmount >= 0
+                      ? 'Cambio a entregar'
+                      : 'Falta para completar'}
             </p>
             <p
               className={`text-2xl sm:text-3xl font-bold mt-1 ${
                 total <= 0 || changeAmount === null
                   ? 'text-[#111827]'
-                  : changeAmount >= 0
-                    ? 'text-[#059669]'
-                    : 'text-[#DC2626]'
+                  : paymentMethod === 'tarjeta' || paymentMethod === 'transferencia'
+                    ? 'text-[#2563EB]'
+                    : changeAmount >= 0
+                      ? 'text-[#059669]'
+                      : 'text-[#DC2626]'
               }`}
             >
               {total <= 0 || changeAmount === null
                 ? '$0.00'
-                : changeAmount >= 0
-                  ? formatCurrency(changeAmount)
-                  : `Faltan ${formatCurrency(Math.abs(changeAmount))}`}
+                : paymentMethod === 'tarjeta' || paymentMethod === 'transferencia'
+                  ? formatCurrency(total)
+                  : changeAmount >= 0
+                    ? formatCurrency(changeAmount)
+                    : `Faltan ${formatCurrency(Math.abs(changeAmount))}`}
             </p>
           </div>
 
@@ -485,6 +693,8 @@ export function PosView({ products, userEmail, onSaleCompleted }: PosViewProps) 
               onClick={() => {
                 setCart([]);
                 setCashText('');
+                setCardText('0');
+                setTransferText('0');
                 setFeedback(null);
               }}
               className="w-full h-10 rounded-xl border border-[#E5E7EB] bg-white hover:bg-[#F3F4F6] text-xs font-semibold text-[#6B7280] cursor-pointer"
@@ -494,6 +704,13 @@ export function PosView({ products, userEmail, onSaleCompleted }: PosViewProps) 
           )}
         </div>
       </div>
+
+      <BarcodeScannerModal
+        open={scannerOpen}
+        title="Escanear accesorio para vender"
+        onDetected={(code) => handleCodeOrQuery(code)}
+        onClose={() => setScannerOpen(false)}
+      />
     </div>
   );
 }

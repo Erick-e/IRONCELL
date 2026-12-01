@@ -12,6 +12,7 @@ export default defineConfig({
           vendor: ['react', 'react-dom', 'lucide-react'],
           supabase: ['@supabase/supabase-js'],
           xlsx: ['xlsx'],
+          scanner: ['html5-qrcode'],
         },
       },
     },

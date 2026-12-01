@@ -1,6 +1,6 @@
 import { supabase } from '../lib/supabase';
 import { round2 } from '../lib/format';
-import { CATEGORIES, type Product, type ProductInput } from '../types/database';
+import { CATEGORIES, type Product, type ProductInput, type StockMovement } from '../types/database';
 
 function requireClient() {
   if (!supabase) {
@@ -208,4 +208,51 @@ export async function softDeleteProduct(productUuid: string): Promise<void> {
   if (error) {
     throw new Error(`No se pudo eliminar el producto: ${error.message}`);
   }
+}
+
+export async function fetchMovements(productUuid?: string, limit = 200): Promise<StockMovement[]> {
+  const client = requireClient();
+  let query = client
+    .from('movimientos')
+    .select(
+      `
+      uuid, producto_uuid, venta_uuid, tipo, cantidad_delta,
+      stock_anterior, stock_nuevo, motivo, usuario_email, fecha,
+      productos ( codigo, nombre )
+    `,
+    )
+    .eq('is_deleted', false)
+    .order('fecha', { ascending: false })
+    .limit(limit);
+
+  if (productUuid) {
+    query = query.eq('producto_uuid', productUuid);
+  }
+
+  const { data, error } = await query;
+  if (error) {
+    throw new Error(`No se pudo cargar el kardex: ${error.message}`);
+  }
+
+  return (data ?? []).map((row) => {
+    const r = row as Record<string, unknown>;
+    const prod = (Array.isArray(r.productos) ? r.productos[0] : r.productos) as
+      | Record<string, unknown>
+      | null
+      | undefined;
+    return {
+      uuid: String(r.uuid),
+      producto_uuid: String(r.producto_uuid),
+      producto_codigo: prod?.codigo ? String(prod.codigo) : '—',
+      producto_nombre: prod?.nombre ? String(prod.nombre) : '—',
+      venta_uuid: r.venta_uuid ? String(r.venta_uuid) : null,
+      tipo: String(r.tipo ?? 'ajuste'),
+      cantidad_delta: Number(r.cantidad_delta ?? 0),
+      stock_anterior: Number(r.stock_anterior ?? 0),
+      stock_nuevo: Number(r.stock_nuevo ?? 0),
+      motivo: r.motivo ? String(r.motivo) : null,
+      usuario_email: r.usuario_email ? String(r.usuario_email) : null,
+      fecha: String(r.fecha ?? ''),
+    };
+  });
 }

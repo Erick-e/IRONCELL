@@ -4,7 +4,11 @@ import {
   ChevronUp,
   Download,
   FileSpreadsheet,
+  History,
+  MessageCircle,
+  Printer,
   ReceiptText,
+  RotateCcw,
   Upload,
 } from 'lucide-react';
 import {
@@ -22,23 +26,33 @@ import {
   exportSalesXlsx,
   restoreInventoryBackupJson,
 } from '../services/exportBackupService';
+import {
+  buildWhatsAppTicketUrl,
+  cancelSale,
+  printWebTicket,
+} from '../services/salesService';
 import type { Product, SaleWithDetails } from '../types/database';
 
 interface SalesHistoryViewProps {
   sales: SaleWithDetails[];
   products: Product[];
+  userEmail: string;
   onDataRestored: () => Promise<void>;
+  onOpenKardex: () => void;
 }
 
 export function SalesHistoryView({
   sales,
   products,
+  userEmail,
   onDataRestored,
+  onOpenKardex,
 }: SalesHistoryViewProps) {
   const [dateFrom, setDateFrom] = useState(monthStartLocalKey());
   const [dateTo, setDateTo] = useState(todayLocalKey());
   const [expandedSaleId, setExpandedSaleId] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -54,12 +68,15 @@ export function SalesHistoryView({
   const totals = useMemo(() => {
     let totalVendido = 0;
     let totalGanancia = 0;
+    let activas = 0;
     for (const s of filteredSales) {
+      if (s.estado === 'devuelta') continue;
       totalVendido += s.total;
       totalGanancia += s.ganancia_neta;
+      activas += 1;
     }
     return {
-      tickets: filteredSales.length,
+      tickets: activas,
       totalVendido: round2(totalVendido),
       totalGanancia: round2(totalGanancia),
     };
@@ -79,6 +96,31 @@ export function SalesHistoryView({
     } else {
       setDateFrom('');
       setDateTo('');
+    }
+  }
+
+  async function handleCancelSale(sale: SaleWithDetails) {
+    const motivo = window.prompt(
+      `¿Devolver / cancelar el ticket ${sale.folio} (${formatCurrency(sale.total)})?\n\nIngresa el motivo (el stock regresará automáticamente):`,
+      'Garantía / Devolución de cliente',
+    );
+    if (motivo === null) return;
+    setCancellingId(sale.uuid);
+    setStatusMsg(null);
+    try {
+      await cancelSale(sale, motivo, userEmail);
+      await onDataRestored();
+      setStatusMsg({
+        type: 'ok',
+        text: `Ticket ${sale.folio} marcado como DEVUELTO y unidades regresadas al stock.`,
+      });
+    } catch (err) {
+      setStatusMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'No se pudo devolver la venta.',
+      });
+    } finally {
+      setCancellingId(null);
     }
   }
 
@@ -114,25 +156,34 @@ export function SalesHistoryView({
 
   return (
     <div className="space-y-4">
-      {/* Cabecera + Herramientas de exportación y respaldos */}
+      {/* Cabecera + Herramientas */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-[#111827]">
             Historial y Respaldos
           </h1>
           <p className="text-sm text-[#6B7280]">
-            Consulta ventas, exporta reportes a Excel (.xlsx) y gestiona respaldos locales
+            Consulta tickets, devoluciones, kardex, exportación Excel y respaldos locales
           </p>
         </div>
 
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
+            onClick={onOpenKardex}
+            className="h-10 px-3 rounded-xl border border-[#E5E7EB] bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#2563EB] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <History className="w-4 h-4" />
+            <span>Ver Kardex</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => exportInventoryXlsx(products)}
             className="h-10 px-3 rounded-xl border border-[#2563EB] bg-white hover:bg-[#EFF6FF] text-[#2563EB] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <FileSpreadsheet className="w-4 h-4" />
-            <span>Exportar Inventario (.xlsx)</span>
+            <span>Inventario (.xlsx)</span>
           </button>
 
           <button
@@ -141,7 +192,7 @@ export function SalesHistoryView({
             className="h-10 px-3 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <FileSpreadsheet className="w-4 h-4" />
-            <span>Exportar Ventas (.xlsx)</span>
+            <span>Ventas (.xlsx)</span>
           </button>
 
           <button
@@ -153,7 +204,7 @@ export function SalesHistoryView({
             className="h-10 px-3 rounded-xl border border-[#E5E7EB] bg-white hover:bg-[#F3F4F6] text-[#111827] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Download className="w-4 h-4" />
-            <span>Crear respaldo</span>
+            <span>Respaldo</span>
           </button>
 
           <button
@@ -163,7 +214,7 @@ export function SalesHistoryView({
             className="h-10 px-3 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-[#D97706] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
           >
             <Upload className="w-4 h-4" />
-            <span>{restoring ? 'Restaurando...' : 'Restaurar respaldo'}</span>
+            <span>{restoring ? 'Restaurando...' : 'Restaurar'}</span>
           </button>
           <input
             ref={fileInputRef}
@@ -232,7 +283,7 @@ export function SalesHistoryView({
       {/* Resumen del periodo */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="bg-white border border-[#E5E7EB] rounded-xl p-4">
-          <p className="text-xs font-semibold uppercase text-[#6B7280]">Tickets del periodo</p>
+          <p className="text-xs font-semibold uppercase text-[#6B7280]">Tickets activos</p>
           <p className="text-2xl font-bold text-[#111827] mt-1">{totals.tickets}</p>
         </div>
         <div className="bg-white border border-[#E5E7EB] rounded-xl p-4">
@@ -249,7 +300,7 @@ export function SalesHistoryView({
         </div>
       </div>
 
-      {/* Lista responsiva de ventas con detalle expandible */}
+      {/* Lista responsiva de ventas */}
       <div className="space-y-2.5">
         {filteredSales.length === 0 ? (
           <div className="bg-white border border-[#E5E7EB] rounded-xl p-10 text-center text-sm text-[#6B7280]">
@@ -258,10 +309,20 @@ export function SalesHistoryView({
         ) : (
           filteredSales.map((sale) => {
             const isOpen = expandedSaleId === sale.uuid;
+            const isReturned = sale.estado === 'devuelta';
+            const ticketLines = sale.detalle_ventas.map((d) => ({
+              nombre: d.producto_nombre,
+              cantidad: d.cantidad,
+              precio_unitario: d.precio_unitario,
+              subtotal: d.subtotal,
+            }));
+
             return (
               <div
                 key={sale.uuid}
-                className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden"
+                className={`bg-white border rounded-xl overflow-hidden ${
+                  isReturned ? 'border-red-200' : 'border-[#E5E7EB]'
+                }`}
               >
                 <button
                   type="button"
@@ -269,11 +330,25 @@ export function SalesHistoryView({
                   className="w-full px-4 sm:px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#F9FAFB] transition-colors cursor-pointer"
                 >
                   <div className="flex items-start sm:items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-lg bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center shrink-0">
+                    <div
+                      className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                        isReturned ? 'bg-red-50 text-[#DC2626]' : 'bg-[#EFF6FF] text-[#2563EB]'
+                      }`}
+                    >
                       <ReceiptText className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-sm font-bold text-[#111827] truncate">{sale.folio}</p>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className="text-sm font-bold text-[#111827] truncate">{sale.folio}</p>
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#F3F4F6] text-[#6B7280] capitalize">
+                          {sale.metodo_pago}
+                        </span>
+                        {isReturned && (
+                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-red-50 text-[#DC2626] border border-red-200">
+                            DEVUELTA
+                          </span>
+                        )}
+                      </div>
                       <p className="text-xs text-[#6B7280]">
                         {formatDateTime(sale.fecha)}
                         {sale.usuario_email ? ` · ${sale.usuario_email}` : ''}
@@ -283,7 +358,11 @@ export function SalesHistoryView({
 
                   <div className="flex items-center gap-3 shrink-0">
                     <div className="text-right">
-                      <p className="text-sm sm:text-base font-bold text-[#111827]">
+                      <p
+                        className={`text-sm sm:text-base font-bold ${
+                          isReturned ? 'line-through text-[#6B7280]' : 'text-[#111827]'
+                        }`}
+                      >
                         {formatCurrency(sale.total)}
                       </p>
                       <p className="text-xs font-semibold text-[#059669]">
@@ -299,7 +378,63 @@ export function SalesHistoryView({
                 </button>
 
                 {isOpen && (
-                  <div className="border-t border-[#E5E7EB] bg-[#F9FAFB] px-4 sm:px-5 py-3">
+                  <div className="border-t border-[#E5E7EB] bg-[#F9FAFB] px-4 sm:px-5 py-3 space-y-3">
+                    {sale.motivo_cancelacion && (
+                      <p className="text-xs text-[#DC2626] font-semibold">
+                        Motivo devolución: {sale.motivo_cancelacion}
+                      </p>
+                    )}
+
+                    <div className="flex flex-wrap gap-2">
+                      <a
+                        href={buildWhatsAppTicketUrl(
+                          sale.folio,
+                          sale.fecha,
+                          sale.metodo_pago,
+                          sale.total,
+                          sale.cambio,
+                          ticketLines,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="h-8 px-3 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs font-bold inline-flex items-center gap-1.5"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>WhatsApp</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          printWebTicket(
+                            sale.folio,
+                            sale.fecha,
+                            sale.metodo_pago,
+                            sale.total,
+                            sale.efectivo_recibido,
+                            sale.cambio,
+                            ticketLines,
+                          )
+                        }
+                        className="h-8 px-3 rounded-lg border border-[#E5E7EB] bg-white hover:bg-[#F3F4F6] text-[#111827] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>Imprimir ticket</span>
+                      </button>
+                      {!isReturned && (
+                        <button
+                          type="button"
+                          disabled={cancellingId === sale.uuid}
+                          onClick={() => void handleCancelSale(sale)}
+                          className="h-8 px-3 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-[#DC2626] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>
+                            {cancellingId === sale.uuid ? 'Devolviendo...' : 'Devolver / Cancelar'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+
                     {sale.detalle_ventas.length === 0 ? (
                       <p className="text-xs text-[#6B7280]">Sin líneas de detalle disponibles.</p>
                     ) : (

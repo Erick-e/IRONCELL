@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Sparkles, X } from 'lucide-react';
+import { Camera, Sparkles, X } from 'lucide-react';
 import { calcMarginFromPrice, calcPriceFromMargin, formatCurrency } from '../lib/format';
 import { CATEGORIES, type Product, type ProductInput } from '../types/database';
+import { BarcodeScannerModal } from './BarcodeScannerModal';
 
 interface ProductModalProps {
   open: boolean;
@@ -31,6 +32,7 @@ export function ProductModal({
   const [categoria, setCategoria] = useState<string>(CATEGORIES[0]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [scannerOpen, setScannerOpen] = useState(false);
 
   const costInputRef = useRef<HTMLInputElement>(null);
 
@@ -240,14 +242,25 @@ export function ProductModal({
             <label className="block text-sm font-semibold text-[#111827] mb-1">
               3. Código de barras
             </label>
-            <input
-              type="text"
-              value={codigoBarras}
-              onChange={(e) => setCodigoBarras(e.target.value)}
-              onKeyDown={handleBarcodeKeyDown}
-              placeholder="Escanea o captura código de barras"
-              className="w-full h-11 px-3.5 rounded-xl border border-[#D1D5DB] bg-white text-[#111827] text-sm focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-            />
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={codigoBarras}
+                onChange={(e) => setCodigoBarras(e.target.value)}
+                onKeyDown={handleBarcodeKeyDown}
+                placeholder="Escanea o captura código de barras"
+                className="flex-1 h-11 px-3.5 rounded-xl border border-[#D1D5DB] bg-white text-[#111827] text-sm focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+              />
+              <button
+                type="button"
+                onClick={() => setScannerOpen(true)}
+                className="h-11 px-3 rounded-xl border border-[#2563EB] bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#2563EB] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                title="Escanear con cámara"
+              >
+                <Camera className="w-4 h-4" />
+                <span className="hidden sm:inline">Cámara</span>
+              </button>
+            </div>
           </div>
 
           {/* 4. Costo c/IVA */}
@@ -385,6 +398,15 @@ export function ProductModal({
           </div>
         </form>
       </div>
+      <BarcodeScannerModal
+        open={scannerOpen}
+        title="Escanear código de barras del producto"
+        onDetected={(code) => {
+          setCodigoBarras(code);
+          costInputRef.current?.focus();
+        }}
+        onClose={() => setScannerOpen(false)}
+      />
     </div>
   );
 }

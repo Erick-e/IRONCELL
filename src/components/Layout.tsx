@@ -1,14 +1,21 @@
 import type { ReactNode } from 'react';
-import { BarChart3, History, LogOut, Package, RefreshCw, ShoppingBag } from 'lucide-react';
+import {
+  BarChart3,
+  History,
+  LogOut,
+  Package,
+  ShoppingBag,
+  Wallet,
+} from 'lucide-react';
 
-export type WebTab = 'dashboard' | 'pos' | 'inventory' | 'sales';
+export type WebTab = 'dashboard' | 'pos' | 'inventory' | 'cash' | 'sales';
 
 interface LayoutProps {
   activeTab: WebTab;
   onChangeTab: (tab: WebTab) => void;
   userEmail: string;
-  refreshing: boolean;
-  onRefresh: () => void;
+  realtimeConnected: boolean;
+  syncing: boolean;
   onLogout: () => void;
   children: ReactNode;
 }
@@ -16,7 +23,8 @@ interface LayoutProps {
 const NAV_ITEMS: { key: WebTab; label: string; shortLabel: string; icon: typeof BarChart3 }[] = [
   { key: 'dashboard', label: 'Resumen', shortLabel: 'Resumen', icon: BarChart3 },
   { key: 'pos', label: 'Registrar Venta', shortLabel: 'Vender', icon: ShoppingBag },
-  { key: 'inventory', label: 'Inventario', shortLabel: 'Inventario', icon: Package },
+  { key: 'inventory', label: 'Inventario', shortLabel: 'Stock', icon: Package },
+  { key: 'cash', label: 'Corte de Caja', shortLabel: 'Caja', icon: Wallet },
   { key: 'sales', label: 'Historial y Respaldos', shortLabel: 'Historial', icon: History },
 ];
 
@@ -24,8 +32,8 @@ export function Layout({
   activeTab,
   onChangeTab,
   userEmail,
-  refreshing,
-  onRefresh,
+  realtimeConnected,
+  syncing,
   onLogout,
   children,
 }: LayoutProps) {
@@ -33,8 +41,8 @@ export function Layout({
     <div className="min-h-dvh bg-[#F9FAFB] text-[#111827] flex flex-col">
       {/* Barra superior fija */}
       <header className="sticky top-0 z-30 bg-white border-b border-[#E5E7EB]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
             <img
               src="./ironcell-logo.png"
               alt="IRONCELL"
@@ -45,7 +53,7 @@ export function Layout({
             </span>
 
             {/* Navegación Escritorio */}
-            <nav className="hidden md:flex items-center gap-1 ml-4" aria-label="Navegación principal">
+            <nav className="hidden md:flex items-center gap-1 ml-3" aria-label="Navegación principal">
               {NAV_ITEMS.map(({ key, label, icon: Icon }) => {
                 const active = activeTab === key;
                 return (
@@ -53,14 +61,14 @@ export function Layout({
                     key={key}
                     type="button"
                     onClick={() => onChangeTab(key)}
-                    className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs lg:text-sm font-semibold transition-colors cursor-pointer ${
                       active
                         ? 'bg-[#EFF6FF] text-[#2563EB]'
                         : 'text-[#6B7280] hover:text-[#111827] hover:bg-[#F3F4F6]'
                     }`}
                   >
-                    <Icon className="w-4 h-4" />
-                    <span>{label}</span>
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="whitespace-nowrap">{label}</span>
                   </button>
                 );
               })}
@@ -68,18 +76,28 @@ export function Layout({
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
-            <button
-              type="button"
-              onClick={onRefresh}
-              disabled={refreshing}
-              className="inline-flex items-center gap-1.5 h-10 px-3 rounded-lg border border-[#E5E7EB] bg-white hover:bg-[#F3F4F6] text-xs sm:text-sm font-semibold text-[#111827] transition-colors cursor-pointer disabled:opacity-60"
-              title="Actualizar datos desde Supabase"
+            {/* Indicador automático en vivo (Supabase Realtime) */}
+            <span
+              className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full text-xs font-semibold border ${
+                realtimeConnected
+                  ? 'bg-[#ECFDF5] text-[#059669] border-emerald-200'
+                  : 'bg-amber-50 text-[#D97706] border-amber-200'
+              }`}
+              title="Los cambios se sincronizan automáticamente en tiempo real"
             >
-              <RefreshCw className={`w-4 h-4 text-[#2563EB] ${refreshing ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">{refreshing ? 'Actualizando...' : 'Actualizar'}</span>
-            </button>
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  realtimeConnected
+                    ? syncing
+                      ? 'bg-[#2563EB] animate-pulse'
+                      : 'bg-[#059669]'
+                    : 'bg-[#D97706] animate-pulse'
+                }`}
+              />
+              <span>{realtimeConnected ? (syncing ? 'Sincronizando' : 'En vivo') : 'Conectando'}</span>
+            </span>
 
-            <span className="hidden lg:inline text-xs text-[#6B7280] max-w-44 truncate">
+            <span className="hidden xl:inline text-xs text-[#6B7280] max-w-40 truncate">
               {userEmail}
             </span>
 
@@ -90,7 +108,7 @@ export function Layout({
               title="Cerrar sesión"
             >
               <LogOut className="w-4 h-4" />
-              <span className="hidden sm:inline">Cerrar sesión</span>
+              <span className="hidden sm:inline">Salir</span>
             </button>
           </div>
         </div>
@@ -101,12 +119,12 @@ export function Layout({
         {children}
       </main>
 
-      {/* Barra inferior táctil en celular */}
+      {/* Barra inferior táctil en celular (5 pestañas) */}
       <nav
         className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#E5E7EB] pb-safe"
         aria-label="Navegación móvil"
       >
-        <div className="grid grid-cols-4 h-16">
+        <div className="grid grid-cols-5 h-16">
           {NAV_ITEMS.map(({ key, shortLabel, icon: Icon }) => {
             const active = activeTab === key;
             return (
@@ -114,7 +132,7 @@ export function Layout({
                 key={key}
                 type="button"
                 onClick={() => onChangeTab(key)}
-                className={`flex flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors ${
+                className={`flex flex-col items-center justify-center gap-1 text-[10px] font-semibold transition-colors ${
                   active ? 'text-[#2563EB]' : 'text-[#6B7280]'
                 }`}
               >

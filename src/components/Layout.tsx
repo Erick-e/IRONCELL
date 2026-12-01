@@ -14,8 +14,6 @@ interface LayoutProps {
   activeTab: WebTab;
   onChangeTab: (tab: WebTab) => void;
   userEmail: string;
-  realtimeConnected: boolean;
-  syncing: boolean;
   onLogout: () => void;
   children: ReactNode;
 }
@@ -32,8 +30,6 @@ export function Layout({
   activeTab,
   onChangeTab,
   userEmail,
-  realtimeConnected,
-  syncing,
   onLogout,
   children,
 }: LayoutProps) {
@@ -76,27 +72,6 @@ export function Layout({
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
-            {/* Indicador automático en vivo (Supabase Realtime) */}
-            <span
-              className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full text-xs font-semibold border ${
-                realtimeConnected
-                  ? 'bg-[#ECFDF5] text-[#059669] border-emerald-200'
-                  : 'bg-amber-50 text-[#D97706] border-amber-200'
-              }`}
-              title="Los cambios se sincronizan automáticamente en tiempo real"
-            >
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  realtimeConnected
-                    ? syncing
-                      ? 'bg-[#2563EB] animate-pulse'
-                      : 'bg-[#059669]'
-                    : 'bg-[#D97706] animate-pulse'
-                }`}
-              />
-              <span>{realtimeConnected ? (syncing ? 'Sincronizando' : 'En vivo') : 'Conectando'}</span>
-            </span>
-
             <span className="hidden xl:inline text-xs text-[#6B7280] max-w-40 truncate">
               {userEmail}
             </span>

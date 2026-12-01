@@ -30,8 +30,6 @@ export function App() {
   const [products, setProducts] = useState<Product[]>([]);
   const [sales, setSales] = useState<SaleWithDetails[]>([]);
   const [shifts, setShifts] = useState<CashShift[]>([]);
-  const [loadingData, setLoadingData] = useState(false);
-  const [realtimeConnected, setRealtimeConnected] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
   const [busyProductId, setBusyProductId] = useState<string | null>(null);
 
@@ -64,7 +62,6 @@ export function App() {
         setProducts([]);
         setSales([]);
         setShifts([]);
-        setRealtimeConnected(false);
       }
     });
 
@@ -76,7 +73,6 @@ export function App() {
 
   const loadAllData = useCallback(async () => {
     if (!session) return;
-    setLoadingData(true);
     setDataError(null);
     try {
       const [prods, salesList, shiftsList] = await Promise.all([
@@ -89,8 +85,6 @@ export function App() {
       setShifts(shiftsList);
     } catch (err) {
       setDataError(err instanceof Error ? err.message : 'Error al sincronizar con Supabase.');
-    } finally {
-      setLoadingData(false);
     }
   }, [session]);
 
@@ -137,9 +131,7 @@ export function App() {
         { event: '*', schema: 'public', table: 'movimientos_caja' },
         scheduleRefresh,
       )
-      .subscribe((status) => {
-        setRealtimeConnected(status === 'SUBSCRIBED');
-      });
+      .subscribe();
 
     return () => {
       if (refreshTimerRef.current !== null) {
@@ -222,8 +214,6 @@ export function App() {
       activeTab={activeTab}
       onChangeTab={setActiveTab}
       userEmail={userEmail}
-      realtimeConnected={realtimeConnected}
-      syncing={loadingData}
       onLogout={() => void handleLogout()}
     >
       {dataError && (

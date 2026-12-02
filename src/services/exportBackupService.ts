@@ -19,6 +19,7 @@ export function exportInventoryXlsx(products: Product[]): void {
     Nombre: p.nombre,
     'Código de barras': p.codigo_barras ?? '',
     Categoría: p.categoria,
+    Compatibilidad: p.compatibilidad ?? '',
     'Costo c/IVA': p.costo_iva,
     'Margen (%)': p.margen_pct,
     'Precio de venta': p.precio_venta,
@@ -129,6 +130,7 @@ export async function restoreInventoryBackupJson(rawText: string): Promise<numbe
         precio_venta: Math.max(0, Number(p.precio_venta ?? 0)),
         stock: Math.max(0, Math.trunc(Number(p.stock ?? 0))),
         stock_minimo: Math.max(0, Math.trunc(Number(p.stock_minimo ?? 3))),
+        compatibilidad: typeof p.compatibilidad === 'string' ? p.compatibilidad.trim() : '',
         is_deleted: false,
       };
     });

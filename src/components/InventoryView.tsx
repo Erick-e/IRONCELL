@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Camera, History, Minus, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Camera, History, Minus, Pencil, Plus, Search, Smartphone, Trash2 } from 'lucide-react';
 import { formatCurrency, formatPercent } from '../lib/format';
 import { CATEGORIES, type Product } from '../types/database';
 import { BarcodeScannerModal } from './BarcodeScannerModal';
@@ -26,7 +26,10 @@ export function InventoryView({
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('Todas');
   const [onlyLowStock, setOnlyLowStock] = useState(false);
+  const [includeCompatibility, setIncludeCompatibility] = useState(true);
   const [scannerOpen, setScannerOpen] = useState(false);
+
+  const isMicasFilter = selectedCategory === 'Micas';
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -34,13 +37,17 @@ export function InventoryView({
       if (selectedCategory !== 'Todas' && p.categoria !== selectedCategory) return false;
       if (onlyLowStock && p.stock > p.stock_minimo) return false;
       if (!q) return true;
-      return (
+      const baseMatch =
         p.nombre.toLowerCase().includes(q) ||
         p.codigo.toLowerCase().includes(q) ||
-        (p.codigo_barras ?? '').toLowerCase().includes(q)
-      );
+        (p.codigo_barras ?? '').toLowerCase().includes(q);
+      if (baseMatch) return true;
+      if (isMicasFilter && includeCompatibility) {
+        return (p.compatibilidad ?? '').toLowerCase().includes(q);
+      }
+      return false;
     });
-  }, [products, search, selectedCategory, onlyLowStock]);
+  }, [products, search, selectedCategory, onlyLowStock, isMicasFilter, includeCompatibility]);
 
   return (
     <div className="space-y-4">
@@ -84,7 +91,11 @@ export function InventoryView({
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar por nombre, código o código de barras..."
+                placeholder={
+                  isMicasFilter && includeCompatibility
+                    ? 'Buscar mica o teléfono compatible (ej. Pop 9, A04e, Smart 8)...'
+                    : 'Buscar por nombre, código o código de barras...'
+                }
                 className="w-full h-11 pl-10 pr-4 rounded-xl border border-[#D1D5DB] bg-white text-sm text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
               />
             </div>
@@ -108,6 +119,25 @@ export function InventoryView({
             <span>Solo stock bajo</span>
           </label>
         </div>
+
+        {/* Opción visible para incluir compatibilidad al tener seleccionado el filtro Micas */}
+        {isMicasFilter && (
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-xl border border-[#2563EB]/30 bg-[#EFF6FF] px-3.5 py-2.5">
+            <label className="inline-flex items-center gap-2.5 text-sm font-semibold text-[#2563EB] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={includeCompatibility}
+                onChange={(e) => setIncludeCompatibility(e.target.checked)}
+                className="w-4 h-4 accent-[#2563EB]"
+              />
+              <Smartphone className="w-4 h-4 shrink-0" />
+              <span>Incluir teléfonos compatibles en la búsqueda</span>
+            </label>
+            <span className="text-xs text-[#6B7280]">
+              Ej. escribe un modelo como &quot;Pop 9&quot;, &quot;A04e&quot; o &quot;Smart 8&quot;
+            </span>
+          </div>
+        )}
 
         {/* Chips de categoría cómodos al tacto */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
@@ -164,6 +194,11 @@ export function InventoryView({
                       </h3>
                       {p.codigo_barras && (
                         <p className="text-xs text-[#6B7280] mt-0.5">Barras: {p.codigo_barras}</p>
+                      )}
+                      {p.categoria === 'Micas' && p.compatibilidad && (
+                        <p className="text-xs text-[#2563EB] font-medium mt-1 leading-relaxed">
+                          Compatible: {p.compatibilidad}
+                        </p>
                       )}
                     </div>
 
@@ -279,7 +314,14 @@ export function InventoryView({
                         <td className="py-3 px-4 font-semibold text-[#2563EB] whitespace-nowrap">
                           {p.codigo}
                         </td>
-                        <td className="py-3 px-4 font-medium text-[#111827]">{p.nombre}</td>
+                        <td className="py-3 px-4 font-medium text-[#111827]">
+                          <div>{p.nombre}</div>
+                          {p.categoria === 'Micas' && p.compatibilidad && (
+                            <div className="text-xs text-[#2563EB] font-normal mt-0.5">
+                              Compatible: {p.compatibilidad}
+                            </div>
+                          )}
+                        </td>
                         <td className="py-3 px-4 text-[#6B7280] whitespace-nowrap">
                           {p.codigo_barras || '—'}
                         </td>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Camera, Sparkles, X } from 'lucide-react';
+import { Camera, Plus, Smartphone, Sparkles, X } from 'lucide-react';
 import { calcMarginFromPrice, calcPriceFromMargin, formatCurrency } from '../lib/format';
 import { CATEGORIES, type Product, type ProductInput } from '../types/database';
 import { BarcodeScannerModal } from './BarcodeScannerModal';
@@ -30,6 +30,8 @@ export function ProductModal({
   const [stockText, setStockText] = useState('1');
   const [stockMinText, setStockMinText] = useState('3');
   const [categoria, setCategoria] = useState<string>(CATEGORIES[0]);
+  const [compatList, setCompatList] = useState<string[]>([]);
+  const [compatDraft, setCompatDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -49,6 +51,13 @@ export function ProductModal({
       setStockText(String(product.stock));
       setStockMinText(String(product.stock_minimo));
       setCategoria(product.categoria || CATEGORIES[0]);
+      setCompatList(
+        (product.compatibilidad || '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+      );
+      setCompatDraft('');
     } else {
       setCodigo(suggestedCode);
       setNombre('');
@@ -59,6 +68,8 @@ export function ProductModal({
       setStockText('1');
       setStockMinText('3');
       setCategoria(CATEGORIES[0]);
+      setCompatList([]);
+      setCompatDraft('');
     }
   }, [open, product, suggestedCode]);
 
@@ -143,6 +154,12 @@ export function ProductModal({
       ? margenParsed
       : calcMarginFromPrice(costo, precio);
 
+    const pendingModels = compatDraft
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const mergedCompat = Array.from(new Set([...compatList, ...pendingModels])).join(', ');
+
     setSaving(true);
     try {
       await onSave(
@@ -156,6 +173,7 @@ export function ProductModal({
           stock,
           stock_minimo: Number.isFinite(stockMin) && stockMin >= 0 ? stockMin : 3,
           categoria,
+          compatibilidad: categoria === 'Micas' ? mergedCompat : '',
         },
         product,
       );
@@ -373,6 +391,82 @@ export function ProductModal({
               ))}
             </select>
           </div>
+
+          {/* Teléfonos compatibles (visible al elegir Micas) */}
+          {categoria === 'Micas' && (
+            <div className="rounded-xl border border-[#2563EB]/30 bg-[#EFF6FF]/60 p-3.5 space-y-2.5">
+              <div className="flex items-center gap-1.5 text-sm font-bold text-[#2563EB]">
+                <Smartphone className="w-4 h-4 shrink-0" />
+                <span>Teléfonos compatibles con esta mica</span>
+              </div>
+              <p className="text-xs text-[#6B7280]">
+                Agrega uno o varios modelos separados por coma para encontrarlos al buscar.
+              </p>
+
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={compatDraft}
+                  onChange={(e) => setCompatDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const items = compatDraft
+                        .split(',')
+                        .map((s) => s.trim())
+                        .filter(Boolean);
+                      if (items.length > 0) {
+                        setCompatList((prev) => Array.from(new Set([...prev, ...items])));
+                        setCompatDraft('');
+                      }
+                    }
+                  }}
+                  placeholder="Ej. Tecno Pop 9, Spark 30C"
+                  className="flex-1 h-10 px-3 rounded-xl border border-[#D1D5DB] bg-white text-sm text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const items = compatDraft
+                      .split(',')
+                      .map((s) => s.trim())
+                      .filter(Boolean);
+                    if (items.length > 0) {
+                      setCompatList((prev) => Array.from(new Set([...prev, ...items])));
+                      setCompatDraft('');
+                    }
+                  }}
+                  className="h-10 px-3 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Agregar</span>
+                </button>
+              </div>
+
+              {compatList.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {compatList.map((model) => (
+                    <span
+                      key={model}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-[#2563EB]/30 text-xs font-semibold text-[#111827]"
+                    >
+                      <span>{model}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCompatList((prev) => prev.filter((item) => item !== model))
+                        }
+                        className="text-[#6B7280] hover:text-[#DC2626] cursor-pointer"
+                        aria-label={`Quitar ${model}`}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {error && (
             <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">

@@ -22,6 +22,7 @@ export interface Product {
   precio_venta: number;
   stock: number;
   stock_minimo: number;
+  compatibilidad: string;
   created_at: string;
   updated_at: string;
   is_deleted: boolean;
@@ -37,6 +38,7 @@ export interface ProductInput {
   stock: number;
   stock_minimo: number;
   categoria: string;
+  compatibilidad: string;
 }
 
 export interface SaleDetail {

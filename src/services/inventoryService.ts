@@ -21,6 +21,7 @@ function normalizeProduct(row: Record<string, unknown>): Product {
     precio_venta: Number(row.precio_venta ?? 0),
     stock: Number(row.stock ?? 0),
     stock_minimo: Number(row.stock_minimo ?? 3),
+    compatibilidad: row.compatibilidad ? String(row.compatibilidad) : '',
     created_at: String(row.created_at ?? ''),
     updated_at: String(row.updated_at ?? ''),
     is_deleted: Boolean(row.is_deleted),
@@ -72,6 +73,14 @@ function validateInput(input: ProductInput) {
   const precioVenta = round2(input.precio_venta);
   const stock = Math.trunc(input.stock);
   const stockMinimo = Math.trunc(input.stock_minimo);
+  const compatibilidad =
+    categoria === 'Micas'
+      ? input.compatibilidad
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .join(', ')
+      : '';
 
   if (!codigo) throw new Error('El campo Código es obligatorio.');
   if (!nombre) throw new Error('El campo Nombre es obligatorio.');
@@ -90,6 +99,7 @@ function validateInput(input: ProductInput) {
     precio_venta: precioVenta,
     stock,
     stock_minimo: stockMinimo,
+    compatibilidad,
   };
 }
 

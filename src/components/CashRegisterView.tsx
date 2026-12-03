@@ -369,7 +369,16 @@ export function CashRegisterView({
                   <p className="text-xs text-[#6B7280]">{s.usuario_email || 'Caja'}</p>
                 </div>
                 <div className="flex items-center gap-3">
-                  <span>Esperado: <strong>{formatCurrency(s.efectivo_esperado)}</strong></span>
+                  <span>
+                    Esperado:{' '}
+                    <strong>
+                      {formatCurrency(
+                        s.estado === 'abierto' && liveStats && openShift?.uuid === s.uuid
+                          ? liveStats.efectivoEsperado
+                          : s.efectivo_esperado,
+                      )}
+                    </strong>
+                  </span>
                   {s.efectivo_contado !== null && (
                     <span>Contado: <strong>{formatCurrency(s.efectivo_contado)}</strong></span>
                   )}

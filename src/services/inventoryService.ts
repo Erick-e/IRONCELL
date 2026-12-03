@@ -74,7 +74,7 @@ function validateInput(input: ProductInput) {
   const stock = Math.trunc(input.stock);
   const stockMinimo = Math.trunc(input.stock_minimo);
   const compatibilidad =
-    categoria === 'Micas'
+    categoria === 'Micas' || categoria === 'Fundas'
       ? input.compatibilidad
           .split(',')
           .map((s) => s.trim())

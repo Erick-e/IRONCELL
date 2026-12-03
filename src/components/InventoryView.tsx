@@ -29,7 +29,7 @@ export function InventoryView({
   const [includeCompatibility, setIncludeCompatibility] = useState(true);
   const [scannerOpen, setScannerOpen] = useState(false);
 
-  const isMicasFilter = selectedCategory === 'Micas';
+  const isCompatFilter = selectedCategory === 'Micas' || selectedCategory === 'Fundas';
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -42,12 +42,12 @@ export function InventoryView({
         p.codigo.toLowerCase().includes(q) ||
         (p.codigo_barras ?? '').toLowerCase().includes(q);
       if (baseMatch) return true;
-      if (isMicasFilter && includeCompatibility) {
+      if (isCompatFilter && includeCompatibility) {
         return (p.compatibilidad ?? '').toLowerCase().includes(q);
       }
       return false;
     });
-  }, [products, search, selectedCategory, onlyLowStock, isMicasFilter, includeCompatibility]);
+  }, [products, search, selectedCategory, onlyLowStock, isCompatFilter, includeCompatibility]);
 
   return (
     <div className="space-y-4">
@@ -92,8 +92,8 @@ export function InventoryView({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={
-                  isMicasFilter && includeCompatibility
-                    ? 'Buscar mica o teléfono compatible (ej. Pop 9, A04e, Smart 8)...'
+                  isCompatFilter && includeCompatibility
+                    ? 'Buscar accesorio o teléfono compatible (ej. iPhone 11, Poco X5, Pop 9)...'
                     : 'Buscar por nombre, código o código de barras...'
                 }
                 className="w-full h-11 pl-10 pr-4 rounded-xl border border-[#D1D5DB] bg-white text-sm text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
@@ -120,8 +120,8 @@ export function InventoryView({
           </label>
         </div>
 
-        {/* Opción visible para incluir compatibilidad al tener seleccionado el filtro Micas */}
-        {isMicasFilter && (
+        {/* Opción visible para incluir compatibilidad al tener seleccionado Micas o Fundas */}
+        {isCompatFilter && (
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-xl border border-[#2563EB]/30 bg-[#EFF6FF] px-3.5 py-2.5">
             <label className="inline-flex items-center gap-2.5 text-sm font-semibold text-[#2563EB] cursor-pointer select-none">
               <input
@@ -134,7 +134,7 @@ export function InventoryView({
               <span>Incluir teléfonos compatibles en la búsqueda</span>
             </label>
             <span className="text-xs text-[#6B7280]">
-              Ej. escribe un modelo como &quot;Pop 9&quot;, &quot;A04e&quot; o &quot;Smart 8&quot;
+              Ej. escribe un modelo como &quot;iPhone 11&quot;, &quot;Poco X5&quot; o &quot;Pop 9&quot;
             </span>
           </div>
         )}
@@ -195,7 +195,7 @@ export function InventoryView({
                       {p.codigo_barras && (
                         <p className="text-xs text-[#6B7280] mt-0.5">Barras: {p.codigo_barras}</p>
                       )}
-                      {p.categoria === 'Micas' && p.compatibilidad && (
+                      {(p.categoria === 'Micas' || p.categoria === 'Fundas') && p.compatibilidad && (
                         <p className="text-xs text-[#2563EB] font-medium mt-1 leading-relaxed">
                           Compatible: {p.compatibilidad}
                         </p>
@@ -316,7 +316,7 @@ export function InventoryView({
                         </td>
                         <td className="py-3 px-4 font-medium text-[#111827]">
                           <div>{p.nombre}</div>
-                          {p.categoria === 'Micas' && p.compatibilidad && (
+                          {(p.categoria === 'Micas' || p.categoria === 'Fundas') && p.compatibilidad && (
                             <div className="text-xs text-[#2563EB] font-normal mt-0.5">
                               Compatible: {p.compatibilidad}
                             </div>

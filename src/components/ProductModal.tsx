@@ -154,6 +154,7 @@ export function ProductModal({
       ? margenParsed
       : calcMarginFromPrice(costo, precio);
 
+    const supportsCompat = categoria === 'Micas' || categoria === 'Fundas';
     const pendingModels = compatDraft
       .split(',')
       .map((s) => s.trim())
@@ -173,7 +174,7 @@ export function ProductModal({
           stock,
           stock_minimo: Number.isFinite(stockMin) && stockMin >= 0 ? stockMin : 3,
           categoria,
-          compatibilidad: categoria === 'Micas' ? mergedCompat : '',
+          compatibilidad: supportsCompat ? mergedCompat : '',
         },
         product,
       );
@@ -392,12 +393,14 @@ export function ProductModal({
             </select>
           </div>
 
-          {/* Teléfonos compatibles (visible al elegir Micas) */}
-          {categoria === 'Micas' && (
+          {/* Teléfonos compatibles (visible al elegir Micas o Fundas) */}
+          {(categoria === 'Micas' || categoria === 'Fundas') && (
             <div className="rounded-xl border border-[#2563EB]/30 bg-[#EFF6FF]/60 p-3.5 space-y-2.5">
               <div className="flex items-center gap-1.5 text-sm font-bold text-[#2563EB]">
                 <Smartphone className="w-4 h-4 shrink-0" />
-                <span>Teléfonos compatibles con esta mica</span>
+                <span>
+                  Teléfonos compatibles con esta {categoria === 'Micas' ? 'mica' : 'funda'}
+                </span>
               </div>
               <p className="text-xs text-[#6B7280]">
                 Agrega uno o varios modelos separados por coma para encontrarlos al buscar.

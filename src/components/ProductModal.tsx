@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Camera, Plus, Smartphone, Sparkles, X } from 'lucide-react';
-import { detectCompatibleModels } from '../lib/compatibilityRules';
+import { detectCompatibleModels, detectCompatibleModelsOnline } from '../lib/compatibilityRules';
 import { calcMarginFromPrice, calcPriceFromMargin, formatCurrency } from '../lib/format';
 import { CATEGORIES, type Product, type ProductInput } from '../types/database';
 import { BarcodeScannerModal } from './BarcodeScannerModal';
@@ -34,6 +34,7 @@ export function ProductModal({
   const [compatList, setCompatList] = useState<string[]>([]);
   const [compatDraft, setCompatDraft] = useState('');
   const [compatManual, setCompatManual] = useState(false);
+  const [detectingOnline, setDetectingOnline] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -414,14 +415,18 @@ export function ProductModal({
                 </div>
                 <button
                   type="button"
+                  disabled={detectingOnline}
                   onClick={() => {
                     setCompatManual(false);
-                    setCompatList(detectCompatibleModels(nombre, categoria));
+                    setDetectingOnline(true);
+                    void detectCompatibleModelsOnline(nombre, categoria)
+                      .then((models) => setCompatList(models))
+                      .finally(() => setDetectingOnline(false));
                   }}
-                  className="h-7 px-2.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                  className="h-7 px-2.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-60 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
                 >
                   <Sparkles className="w-3 h-3" />
-                  <span>Autodetectar</span>
+                  <span>{detectingOnline ? 'Buscando...' : 'Autodetectar'}</span>
                 </button>
               </div>
               <p className="text-xs text-[#6B7280]">

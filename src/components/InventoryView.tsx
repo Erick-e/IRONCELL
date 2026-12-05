@@ -30,6 +30,48 @@ export function InventoryView({
   const [scannerOpen, setScannerOpen] = useState(false);
 
   const isCompatFilter = selectedCategory === 'Micas' || selectedCategory === 'Fundas';
+  const searchTerm = search.trim();
+
+  function renderCompatibilityBadges(rawCompat: string) {
+    const models = rawCompat
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (models.length === 0) return null;
+
+    const q = searchTerm.toLowerCase();
+    const sorted = q && includeCompatibility
+      ? [
+          ...models.filter((m) => m.toLowerCase().includes(q)),
+          ...models.filter((m) => !m.toLowerCase().includes(q)),
+        ]
+      : models;
+
+    return (
+      <div className="flex flex-wrap gap-1 mt-1.5">
+        {sorted.slice(0, 8).map((model) => {
+          const isMatch = Boolean(q && includeCompatibility && model.toLowerCase().includes(q));
+          return (
+            <span
+              key={model}
+              className={`inline-block text-[11px] px-2 py-0.5 rounded-md border ${
+                isMatch
+                  ? 'bg-[#FEF08A] text-[#111827] border-[#EAB308] font-bold'
+                  : 'bg-[#EFF6FF] text-[#2563EB] border-[#2563EB]/20 font-medium'
+              }`}
+            >
+              {model}
+            </span>
+          );
+        })}
+        {sorted.length > 8 && (
+          <span className="inline-block text-[11px] px-2 py-0.5 rounded-md bg-[#F3F4F6] text-[#6B7280] font-medium">
+            +{sorted.length - 8} más
+          </span>
+        )}
+      </div>
+    );
+  }
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -195,11 +237,9 @@ export function InventoryView({
                       {p.codigo_barras && (
                         <p className="text-xs text-[#6B7280] mt-0.5">Barras: {p.codigo_barras}</p>
                       )}
-                      {(p.categoria === 'Micas' || p.categoria === 'Fundas') && p.compatibilidad && (
-                        <p className="text-xs text-[#2563EB] font-medium mt-1 leading-relaxed">
-                          Compatible: {p.compatibilidad}
-                        </p>
-                      )}
+                      {(p.categoria === 'Micas' || p.categoria === 'Fundas') &&
+                        p.compatibilidad &&
+                        renderCompatibilityBadges(p.compatibilidad)}
                     </div>
 
                     <div className="text-right shrink-0">
@@ -316,11 +356,9 @@ export function InventoryView({
                         </td>
                         <td className="py-3 px-4 font-medium text-[#111827]">
                           <div>{p.nombre}</div>
-                          {(p.categoria === 'Micas' || p.categoria === 'Fundas') && p.compatibilidad && (
-                            <div className="text-xs text-[#2563EB] font-normal mt-0.5">
-                              Compatible: {p.compatibilidad}
-                            </div>
-                          )}
+                          {(p.categoria === 'Micas' || p.categoria === 'Fundas') &&
+                            p.compatibilidad &&
+                            renderCompatibilityBadges(p.compatibilidad)}
                         </td>
                         <td className="py-3 px-4 text-[#6B7280] whitespace-nowrap">
                           {p.codigo_barras || '—'}

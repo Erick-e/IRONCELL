@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Camera, Plus, Smartphone, Sparkles, X } from 'lucide-react';
+import { detectCompatibleModels } from '../lib/compatibilityRules';
 import { calcMarginFromPrice, calcPriceFromMargin, formatCurrency } from '../lib/format';
 import { CATEGORIES, type Product, type ProductInput } from '../types/database';
 import { BarcodeScannerModal } from './BarcodeScannerModal';
@@ -32,6 +33,7 @@ export function ProductModal({
   const [categoria, setCategoria] = useState<string>(CATEGORIES[0]);
   const [compatList, setCompatList] = useState<string[]>([]);
   const [compatDraft, setCompatDraft] = useState('');
+  const [compatManual, setCompatManual] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -51,13 +53,13 @@ export function ProductModal({
       setStockText(String(product.stock));
       setStockMinText(String(product.stock_minimo));
       setCategoria(product.categoria || CATEGORIES[0]);
-      setCompatList(
-        (product.compatibilidad || '')
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean),
-      );
+      const loadedCompat = (product.compatibilidad || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      setCompatList(loadedCompat);
       setCompatDraft('');
+      setCompatManual(loadedCompat.length > 0);
     } else {
       setCodigo(suggestedCode);
       setNombre('');
@@ -70,8 +72,15 @@ export function ProductModal({
       setCategoria(CATEGORIES[0]);
       setCompatList([]);
       setCompatDraft('');
+      setCompatManual(false);
     }
   }, [open, product, suggestedCode]);
+
+  useEffect(() => {
+    if (!open || compatManual) return;
+    if (categoria !== 'Micas' && categoria !== 'Fundas') return;
+    setCompatList(detectCompatibleModels(nombre, categoria));
+  }, [open, nombre, categoria, compatManual]);
 
   if (!open) return null;
 
@@ -396,14 +405,27 @@ export function ProductModal({
           {/* Teléfonos compatibles (visible al elegir Micas o Fundas) */}
           {(categoria === 'Micas' || categoria === 'Fundas') && (
             <div className="rounded-xl border border-[#2563EB]/30 bg-[#EFF6FF]/60 p-3.5 space-y-2.5">
-              <div className="flex items-center gap-1.5 text-sm font-bold text-[#2563EB]">
-                <Smartphone className="w-4 h-4 shrink-0" />
-                <span>
-                  Teléfonos compatibles con esta {categoria === 'Micas' ? 'mica' : 'funda'}
-                </span>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-sm font-bold text-[#2563EB]">
+                  <Smartphone className="w-4 h-4 shrink-0" />
+                  <span>
+                    Teléfonos compatibles ({categoria === 'Micas' ? 'Mica' : 'Funda'})
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCompatManual(false);
+                    setCompatList(detectCompatibleModels(nombre, categoria));
+                  }}
+                  className="h-7 px-2.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <Sparkles className="w-3 h-3" />
+                  <span>Autodetectar</span>
+                </button>
               </div>
               <p className="text-xs text-[#6B7280]">
-                Agrega uno o varios modelos separados por coma para encontrarlos al buscar.
+                Se autodetectan según el nombre del artículo; puedes agregar o quitar modelos.
               </p>
 
               <div className="flex gap-2">
@@ -419,6 +441,7 @@ export function ProductModal({
                         .map((s) => s.trim())
                         .filter(Boolean);
                       if (items.length > 0) {
+                        setCompatManual(true);
                         setCompatList((prev) => Array.from(new Set([...prev, ...items])));
                         setCompatDraft('');
                       }
@@ -435,6 +458,7 @@ export function ProductModal({
                       .map((s) => s.trim())
                       .filter(Boolean);
                     if (items.length > 0) {
+                      setCompatManual(true);
                       setCompatList((prev) => Array.from(new Set([...prev, ...items])));
                       setCompatDraft('');
                     }
@@ -456,9 +480,10 @@ export function ProductModal({
                       <span>{model}</span>
                       <button
                         type="button"
-                        onClick={() =>
-                          setCompatList((prev) => prev.filter((item) => item !== model))
-                        }
+                        onClick={() => {
+                          setCompatManual(true);
+                          setCompatList((prev) => prev.filter((item) => item !== model));
+                        }}
                         className="text-[#6B7280] hover:text-[#DC2626] cursor-pointer"
                         aria-label={`Quitar ${model}`}
                       >

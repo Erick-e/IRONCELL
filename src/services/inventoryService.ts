@@ -1,4 +1,3 @@
-import { detectCompatibleModels } from '../lib/compatibilityRules';
 import { round2 } from '../lib/format';
 import { supabase } from '../lib/supabase';
 import { CATEGORIES, type Product, type ProductInput, type StockMovement } from '../types/database';
@@ -74,7 +73,7 @@ function validateInput(input: ProductInput) {
   const precioVenta = round2(input.precio_venta);
   const stock = Math.trunc(input.stock);
   const stockMinimo = Math.trunc(input.stock_minimo);
-  let compatibilidad =
+  const compatibilidad =
     categoria === 'Micas' || categoria === 'Fundas'
       ? input.compatibilidad
           .split(',')
@@ -82,9 +81,6 @@ function validateInput(input: ProductInput) {
           .filter(Boolean)
           .join(', ')
       : '';
-  if (!compatibilidad && (categoria === 'Micas' || categoria === 'Fundas')) {
-    compatibilidad = detectCompatibleModels(nombre, categoria).join(', ');
-  }
 
   if (!codigo) throw new Error('El campo Código es obligatorio.');
   if (!nombre) throw new Error('El campo Nombre es obligatorio.');

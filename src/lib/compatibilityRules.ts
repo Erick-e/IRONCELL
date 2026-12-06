@@ -1,5 +1,7 @@
 // Motor automático de teléfonos compatibles para Micas y Fundas basado en el nombre del producto
 
+import { supabase } from './supabase';
+
 interface CompatibilityRule {
   patterns: RegExp[];
   micasSencilla: string[];
@@ -246,49 +248,37 @@ export function detectCompatibleModels(nombre: string, categoria: string): strin
   return matched;
 }
 
-const KNOWN_BRANDS = [
-  'Samsung', 'Xiaomi', 'Redmi', 'Poco', 'Motorola', 'Moto',
-  'Tecno', 'Infinix', 'Honor', 'Oppo', 'Realme', 'iPhone',
-];
-
 export async function detectCompatibleModelsOnline(
   nombre: string,
   categoria: string,
 ): Promise<string[]> {
   const base = detectCompatibleModels(nombre, categoria);
-  const models = [...base];
-  const queryBase = extractFallbackFromName(nombre).join(' ').trim();
-  if (!queryBase) return models;
+  if (!supabase || !nombre.trim() || (categoria !== 'Micas' && categoria !== 'Fundas')) {
+    return base;
+  }
 
   try {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 4000);
-    const url = `https://api.duckduckgo.com/?q=${encodeURIComponent(
-      `${queryBase} compatible models`,
-    )}&format=json&no_html=1`;
-    const resp = await fetch(url, { signal: controller.signal });
-    window.clearTimeout(timer);
-
-    if (resp.ok) {
-      const data = (await resp.json()) as { RelatedTopics?: Array<{ Text?: string }> };
-      const topics = Array.isArray(data.RelatedTopics) ? data.RelatedTopics : [];
-      for (const item of topics.slice(0, 8)) {
-        const txt = String(item?.Text ?? '');
-        for (const brand of KNOWN_BRANDS) {
-          const regex = new RegExp(`\\b${brand}\\s+[A-Za-z0-9+]+(?:\\s+[A-Za-z0-9+]+)?`, 'g');
-          const hits = txt.match(regex) ?? [];
-          for (const hit of hits) {
-            const clean = hit.trim();
-            if (clean.length <= 32 && !models.includes(clean)) {
-              models.push(clean);
-            }
-          }
+    const { data, error } = await supabase.functions.invoke('detect-compatibility', {
+      body: { nombre, categoria },
+    });
+    if (!error && data && Array.isArray(data.models) && data.models.length > 0) {
+      const merged: string[] = [];
+      const seen = new Set<string>();
+      for (const item of [...data.models, ...base]) {
+        const clean = String(item ?? '').trim();
+        if (!clean) continue;
+        const low = clean.toLowerCase();
+        if (!seen.has(low)) {
+          seen.add(low);
+          merged.push(clean);
         }
+        if (merged.length >= 35) break;
       }
+      return merged;
     }
   } catch {
     // Fallback silencioso a reglas locales
   }
 
-  return models;
+  return base;
 }

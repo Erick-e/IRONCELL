@@ -180,6 +180,7 @@ export async function registerSale(
   items: WebCartItem[],
   payment: PaymentPayload,
   userEmail: string,
+  saleDate?: string,
 ): Promise<SaleReceipt> {
   const client = requireClient();
   if (items.length === 0) {
@@ -266,11 +267,26 @@ export async function registerSale(
   const folio = generateSaleFolio();
   const ventaUuid = crypto.randomUUID();
   const nowIso = new Date().toISOString();
+  let saleDateIso = nowIso;
+  if (saleDate && saleDate.trim()) {
+    const clean = saleDate.trim();
+    const todayKey = todayLocalKey();
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
+    if (!match) {
+      throw new Error('Fecha inválida. Selecciona una fecha válida.');
+    }
+    if (clean !== todayKey) {
+      const y = Number(match[1]);
+      const m = Number(match[2]);
+      const d = Number(match[3]);
+      saleDateIso = new Date(y, m - 1, d, 12, 0, 0).toISOString();
+    }
+  }
 
   const { error: saleError } = await client.from('ventas').insert({
     uuid: ventaUuid,
     folio,
-    fecha: nowIso,
+    fecha: saleDateIso,
     usuario_email: userEmail,
     total,
     costo_total: costoTotal,
@@ -343,7 +359,7 @@ export async function registerSale(
   return {
     uuid: ventaUuid,
     folio,
-    fecha: nowIso,
+    fecha: saleDateIso,
     usuario_email: userEmail,
     metodo_pago: metodo,
     total,

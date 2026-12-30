@@ -11,7 +11,7 @@ import {
   Trash2,
   Zap,
 } from 'lucide-react';
-import { formatCurrency, round2 } from '../lib/format';
+import { formatCurrency, round2, todayLocalKey } from '../lib/format';
 import {
   buildWhatsAppTicketUrl,
   computeTopProducts,
@@ -41,6 +41,7 @@ export function PosView({ products, sales, userEmail, onSaleCompleted }: PosView
   const [query, setQuery] = useState('');
   const [cart, setCart] = useState<WebCartItem[]>([]);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('efectivo');
+  const [saleDate, setSaleDate] = useState<string>(() => todayLocalKey());
   const [cashText, setCashText] = useState('');
   const [cardText, setCardText] = useState('0');
   const [transferText, setTransferText] = useState('0');
@@ -243,11 +244,13 @@ export function PosView({ products, sales, userEmail, onSaleCompleted }: PosView
           pago_transferencia: paymentMethod === 'mixto' ? parsedTransfer : 0,
         },
         userEmail,
+        saleDate,
       );
       setCart([]);
       setCashText('');
       setCardText('0');
       setTransferText('0');
+      setSaleDate(todayLocalKey());
       setQuery('');
       setLastReceipt(receipt);
       setFeedback({
@@ -535,7 +538,40 @@ export function PosView({ products, sales, userEmail, onSaleCompleted }: PosView
             </p>
           </div>
 
-          {/* Selector de método de pago */}
+          {/* Fecha de venta (hoy por defecto, editable manualmente) */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="pos-sale-date" className="block text-xs font-bold uppercase text-[#6B7280]">
+                Fecha de venta
+              </label>
+              <span
+                className={`text-[11px] font-bold ${
+                  saleDate === todayLocalKey() ? 'text-[#059669]' : 'text-[#D97706]'
+                }`}
+              >
+                {saleDate === todayLocalKey() ? 'Hoy' : 'Fecha manual'}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                id="pos-sale-date"
+                type="date"
+                value={saleDate}
+                onChange={(e) => setSaleDate(e.target.value)}
+                className="flex-1 h-10 px-3 rounded-lg border border-[#D1D5DB] bg-white text-sm font-semibold text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+              />
+              {saleDate !== todayLocalKey() && (
+                <button
+                  type="button"
+                  onClick={() => setSaleDate(todayLocalKey())}
+                  className="h-10 px-3 rounded-lg bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#2563EB] text-xs font-bold cursor-pointer shrink-0"
+                >
+                  Hoy
+                </button>
+              )}
+            </div>
+          </div>
+
           <div className="space-y-1.5">
             <label className="block text-xs font-bold uppercase text-[#6B7280]">
               Método de pago
